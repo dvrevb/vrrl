@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "wheel",
+  "description": "The wheel overlay: hear when it opens and closes, read platform details, close itself.",
+  "windows": ["wheel"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-platform-info",
+    "allow-hide-wheel"
+  ]
+}

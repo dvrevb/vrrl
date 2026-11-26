@@ -1,0 +1,26 @@
+//! Linux Wayland session (best-effort: see the plan's "Known limits").
+
+mod overlay;
+mod portal_hotkey;
+
+use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY};
+use crate::platform::{Features, Os, Platform, Session};
+
+pub fn platform() -> Platform {
+    Platform {
+        os: Os::Linux,
+        session: Some(Session::Wayland),
+        features: Features {
+            cursor_position: false,
+            focus_restore: false,
+            mouse_hold: false,
+            paste: false,
+        },
+        modifier_labels: MODIFIER_LABELS,
+        paste_key: PASTE_KEY,
+        app_picker_label: APP_PICKER_LABEL,
+        default_hotkey: DEFAULT_HOTKEY,
+        overlay: Box::new(overlay::WaylandOverlay),
+        hotkey: Box::new(portal_hotkey::PortalHotkey::default()),
+    }
+}

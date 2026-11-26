@@ -1,0 +1,6 @@
+//! Platform-independent logic. Nothing in here may branch on the OS:
+//! OS-specific behaviour goes through the traits in `crate::platform`.
+
+pub mod cli;
+pub mod geometry;
+pub mod triggers;

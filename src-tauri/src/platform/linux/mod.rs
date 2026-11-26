@@ -1,0 +1,58 @@
+//! Linux implementations. The session type picks X11 or Wayland at runtime.
+//!
+//! The session decides, not the GDK backend: under Wayland, X11 grabs made
+//! through XWayland aren't global, so XWayland doesn't count as X11 here.
+
+mod wayland;
+mod x11;
+
+use super::{ModifierLabels, Platform, Session};
+
+const MODIFIER_LABELS: ModifierLabels = ModifierLabels {
+    ctrl: "Ctrl",
+    alt: "Alt",
+    shift: "Shift",
+    meta: "Super",
+};
+const PASTE_KEY: &str = "Ctrl+V";
+const APP_PICKER_LABEL: &str = "Installed apps";
+const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+
+pub fn platform() -> Platform {
+    let session = session_from_env(
+        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+        std::env::var_os("WAYLAND_DISPLAY").is_some(),
+    );
+    match session {
+        Session::Wayland => wayland::platform(),
+        Session::X11 => x11::platform(),
+    }
+}
+
+fn session_from_env(session_type: Option<&str>, wayland_display: bool) -> Session {
+    match session_type.map(str::to_ascii_lowercase).as_deref() {
+        Some("wayland") => Session::Wayland,
+        Some("x11") => Session::X11,
+        _ if wayland_display => Session::Wayland,
+        _ => Session::X11,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_type_decides() {
+        assert_eq!(session_from_env(Some("wayland"), false), Session::Wayland);
+        assert_eq!(session_from_env(Some("x11"), true), Session::X11);
+        assert_eq!(session_from_env(Some("Wayland"), false), Session::Wayland);
+    }
+
+    #[test]
+    fn falls_back_to_wayland_display() {
+        assert_eq!(session_from_env(None, true), Session::Wayland);
+        assert_eq!(session_from_env(Some("tty"), true), Session::Wayland);
+        assert_eq!(session_from_env(None, false), Session::X11);
+    }
+}
