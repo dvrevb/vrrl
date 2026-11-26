@@ -1,0 +1,119 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+vrrl is a revolver-style radial launcher, a "gun spin" wheel that opens at the cursor. It's built with Tauri 2 (Rust) and Svelte 5 on plain Vite: not SvelteKit, even though the Tauri template now generates SvelteKit. It targets Windows, macOS and Linux (X11 and Wayland). The app lives in the tray. No window appears until the wheel opens (default `Ctrl+Alt+Space`; `⌘⇧Space` on macOS).
+
+## Commands
+
+Frontend (repo root):
+- `npm run tauri dev`: runs the app. Vite serves on `127.0.0.1:1420`, Rust logs go to the terminal, and Rust files rebuild on change.
+- `npm test`: Vitest. Single test: `npx vitest run src/wheel/placement.test.ts -t "uses the cursor"`.
+- `npm run check`: svelte-check (type-check).
+- `npm run build`: builds the frontend into `dist/` (two pages, wheel and settings).
+- `npm run dev` alone: renders the UI in a normal browser using fixture data (see `src/shared/api.ts`). Use it for screenshots.
+
+Rust (Windows host):
+- `cargo test --manifest-path ./src-tauri/Cargo.toml`. Single test: append a name filter, e.g. `cli::tests::last_recognised_argument_wins`.
+- `cargo clippy --manifest-path ./src-tauri/Cargo.toml --all-targets -- -D warnings`. Must be clean.
+
+Linux code doesn't compile on Windows. After touching `src-tauri/src/platform/linux/` (or anything it uses), build it in WSL Ubuntu, which has Rust and Tauri's Linux libraries installed. `--shell-type login` puts cargo on PATH without a nested `bash -c`. Use a separate target dir:
+- `wsl -d Ubuntu --shell-type login -- cargo clippy --manifest-path ./src-tauri/Cargo.toml --target-dir ./src-tauri/target/linux --all-targets -- -D warnings`
+- Same form with `cargo test` for the Linux tests.
+- To run under WSLg: run `npm run build` first, then `cargo build ... --target-dir ./src-tauri/target/linux --features tauri/custom-protocol`, then run `./src-tauri/target/linux/debug/vrrl`, and open the wheel with a second `vrrl --open`. WSLg isn't a real GNOME or KDE desktop, so don't treat its results as proof (see `docs/linux-overlay-spike.md`).
+
+macOS code isn't compiled anywhere until it's built on a real Mac.
+
+Boundary checks (both must return nothing):
+- `rg "cfg\((windows|unix|target_os)" ./src-tauri/src --glob '!platform/**'`
+- `rg "navigator\.(platform|userAgent)|plugin-os" ./src`
+
+## Architecture
+
+```
+src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pure logic)
+                                          │
+                     wheel.rs, settings_window.rs, tray.rs, lib.rs
+                                          │ traits
+                              platform/{windows, macos, linux/x11, linux/wayland}
+```
+
+### Platform isolation (the main rule)
+
+- All OS-specific code lives under `src-tauri/src/platform/`. `#[cfg(windows | target_os = …)]` may appear only there and in `Cargo.toml` target dependency tables.
+- `core/`, `commands.rs`, the window modules and the frontend never branch on the OS.
+- `platform/mod.rs` defines the traits (`Overlay`, `Hotkey`, with more added per milestone) and the `Platform` struct of `Box<dyn …>` that `detect()` builds once.
+  - The OS is chosen at compile time.
+  - Linux picks X11 or Wayland at runtime from `XDG_SESSION_TYPE` / `WAYLAND_DISPLAY`. The session type decides, not the GDK backend.
+- `platform/common.rs` and `platform/native_hotkey.rs` are shared helpers built on Tauri's cross-platform API (no `cfg`). `native_hotkey` wraps the global-shortcut plugin and is used by Windows, macOS and X11.
+  - Wayland uses the XDG GlobalShortcuts portal (`ashpd`). If the portal is missing, it falls back to "external" mode: the user binds `vrrl --open` in their desktop.
+  - `lib.rs` registers the global-shortcut plugin only when the hotkey mode is `Native`.
+- `platform/fake.rs` is a recording test double, so core logic can be tested on any OS.
+- The frontend learns what the OS supports only through `get_platform_info` → `PlatformInfo`: features, hotkey mode, modifier labels and so on.
+  - `PlatformInfo` (serde, camelCase) is mirrored by hand in `src/shared/types.ts`. Keep the two in sync.
+
+### Wheel lifecycle
+
+- `wheel.rs` creates the `wheel` window hidden at startup: transparent, undecorated, always on top, no taskbar entry.
+- **Open:**
+  1. `Overlay::capture()` records the cursor, its monitor and the previously focused window.
+  2. `Overlay::show_wheel()` sizes the window to that monitor and shows it.
+  3. Rust emits `wheel://open` with the cursor converted to CSS pixels (`core::geometry::cursor_in_window`), or `null` when unknown (Wayland).
+- **Frontend placement** (`src/wheel/placement.ts`): the cursor from Rust, else the first pointer event, else the center after 50 ms.
+- **Closing:**
+  - Esc or a click on empty space calls `hide_wheel(restoreFocus: true)`.
+  - Losing focus hides the wheel without restoring focus.
+  - Rust emits `wheel://close` so the frontend clears its state.
+- The `settings` window is created on demand and destroyed on close. On macOS, `Overlay::settings_opened` / `settings_closed` switch the activation policy (Regular while Settings is open).
+
+### Process and CLI
+
+- `tauri-plugin-single-instance` forwards a second launch's arguments to the running app (`core/cli.rs`):
+  - `--open` opens the wheel.
+  - `--settings` opens Settings.
+  - No arguments on a second launch also opens Settings.
+- `RunEvent::ExitRequested` without an exit code is prevented. Only the tray's Quit exits.
+
+### Permissions
+
+- App commands are declared in `src-tauri/build.rs` (`AppManifest::commands`). Each window's allowed commands are listed in `src-tauri/capabilities/{wheel,settings}.json`.
+- A new command must be added to both places, or the webview's call is denied.
+- The CSP is strict (`tauri.conf.json`). `devCsp` additionally allows Vite's HMR websocket.
+
+### Frontend
+
+- Vite multi-page: `index.html` → `src/wheel/`, `settings.html` → `src/settings/`.
+- `src/shared/api.ts` is the only place that touches `@tauri-apps/api`. Outside Tauri (checked via `__TAURI_INTERNALS__`, never the OS) it serves `src/shared/fixtures.ts`.
+- `vite.config.ts` picks the build target per webview engine (`chrome105` for WebView2, `safari15` for WebKit). The code must work in both Chromium and WebKit.
+
+## Gotchas
+
+- The Rust module `core` shadows the `core` crate. Refer to it as `crate::core::…`.
+- Inside `platform/windows/`, refer to the windows crate as `::windows::…`, because the module itself is named `windows`.
+- Enum variants that only another OS constructs (`Os`, `Session`, `HotkeyMode`) carry `#[allow(dead_code, reason = …)]`. Expect the same for new cross-OS enums.
+- Version pins:
+  - `windows` 0.62 matches Tauri's version.
+  - `ashpd` 0.13: 0.14 would pull in zbus 6 next to Tauri's zbus 5.
+- PowerShell strips inner double quotes passed to native programs. `cargo add --target 'cfg(target_os = "linux")'` writes a broken manifest, so edit `Cargo.toml` target tables by hand.
+- TypeScript 6 defaults `types` to `[]`. `tsconfig.json` lists `svelte`, `vite/client` and `node` explicitly.
+
+## Project plan
+
+Work follows a milestone plan:
+1. shell + platform layer
+2. wheel UI
+3. config + Settings
+4. actions
+5. vault
+6. mouse-hold trigger
+7. polish
+8. Linux bring-up
+9. macOS bring-up
+
+Rules for it:
+- Milestones 2–7 are done when they work on Windows. Linux and macOS modules are written alongside, behind the same traits, and verified in milestones 8 and 9.
+- Wayland is best-effort: features the compositor forbids degrade openly (copy instead of paste, no mouse-hold trigger, placement at the pointer) instead of being faked.
+- UI design work (milestones 2, 3 and 7) starts by loading the `frontend-design` skill and following its process.
+- `docs/linux-overlay-spike.md` records what's been verified on Linux so far and the questions still open for milestone 8.
