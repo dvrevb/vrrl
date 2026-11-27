@@ -36,6 +36,14 @@ export const SCROLL_STEP = 50;
 /** Pointer moves shorter than this don't take over from the keyboard. */
 const POINTER_SLOP = 2;
 
+/** System actions that are hard to undo: the wheel asks for a second click. */
+const CONFIRMED_ACTIONS = new Set(["restart", "shutdown", "emptyTrash"]);
+
+/** Whether running `item` takes a second click (or key press) to confirm. */
+export function needsConfirmation(item: Item): boolean {
+  return item.type === "system" && CONFIRMED_ACTIONS.has(item.action);
+}
+
 export interface Level {
   /** Unique per opened cylinder, so a reopened group animates in again. */
   key: number;
@@ -76,6 +84,11 @@ export interface Intent {
   graceUntil: number | null;
   /** Scroll distance accumulated toward the next turn. */
   scroll: number;
+  /**
+   * A chamber whose item asked to be confirmed: choosing it again runs it,
+   * aiming anywhere else forgets it. `byKey` says how it was chosen.
+   */
+  armed: { depth: number; slot: number; byKey: boolean } | null;
   nextKey: number;
 }
 
@@ -98,6 +111,7 @@ export function openWheel(root: GroupItem, at: Point, viewport: Size): Intent {
     headingFrom: null,
     graceUntil: null,
     scroll: 0,
+    armed: null,
     nextKey: 0,
   };
   s.levels.push(makeLevel(s, root, clampDisc(at, ROOT_RADIUS, viewport), ROOT_RADIUS, null));
@@ -320,6 +334,10 @@ function disc(level: Level): Disc {
 function setAim(s: Intent, aim: Aim, now: number, byPointer: boolean): Effect[] {
   const prev = s.aim;
   s.aim = aim;
+  const armed = s.armed;
+  if (armed && !(aim.zone === "slot" && aim.depth === armed.depth && aim.slot === armed.slot)) {
+    s.armed = null;
+  }
 
   if (aim.zone === "out") {
     // Overshooting into empty space doesn't tear down what's open.
@@ -345,11 +363,22 @@ function setAim(s: Intent, aim: Aim, now: number, byPointer: boolean): Effect[] 
   return [{ type: "schedule", delayMs: HOVER_DELAY_MS }];
 }
 
-/** Run a leaf, or open a group. From the keyboard, the aim moves into the new cylinder. */
+/**
+ * Run a leaf, or open a group. An item that needs confirming runs only when
+ * chosen a second time. From the keyboard, the aim moves into a new cylinder.
+ */
 function activate(s: Intent, depth: number, slot: number, fromKeyboard: boolean): Effect[] {
   const item = itemInSlot(s.levels[depth]!, slot);
   if (!item) return NONE;
-  if (item.type !== "group") return [{ type: "execute", id: item.id }];
+  if (item.type !== "group") {
+    const armed = s.armed;
+    if (needsConfirmation(item) && !(armed?.depth === depth && armed.slot === slot)) {
+      s.armed = { depth, slot, byKey: fromKeyboard };
+      return NONE;
+    }
+    s.armed = null;
+    return [{ type: "execute", id: item.id }];
+  }
 
   s.pending = null;
   if (s.levels[depth + 1]?.openedFrom !== slot) openChild(s, depth, slot);
@@ -389,6 +418,7 @@ function turn(s: Intent, depth: number, dir: 1 | -1, now: number, byPointer: boo
   // re-run the hover delay for the new one.
   s.levels.splice(depth + 1);
   s.pending = null;
+  s.armed = null;
   s.headingFrom = null;
   s.graceUntil = null;
   const aim = s.aim;
@@ -428,6 +458,7 @@ function back(s: Intent): Effect[] {
   const openedFrom = s.levels[deepest]!.openedFrom!;
   s.levels.splice(deepest);
   s.pending = null;
+  s.armed = null;
   s.aim = { depth: deepest - 1, zone: "slot", slot: openedFrom };
   return NONE;
 }

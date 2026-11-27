@@ -2,12 +2,23 @@
   // The form for one item. It edits the draft in place; nothing is saved
   // until Save changes. Keyed by item, so switching items starts afresh.
   import { tick } from "svelte";
-  import type { Item, Os, PlatformInfo, Shell, SystemAction } from "../shared/types";
+  import type { InstalledApp, Item, Os, PlatformInfo, Shell, SystemAction } from "../shared/types";
+  import { pickPath } from "../shared/api";
   import { showsOn } from "../shared/items";
   import { MAX_CHAMBERS } from "../wheel/geometry";
+  import AppPicker from "./AppPicker.svelte";
   import IconPicker from "./IconPicker.svelte";
   import { ACTION_NAMES, OS_NAMES, OS_ORDER, SHELL_NAMES, TYPE_NAMES } from "./labels";
-  import { type Located, countItems, isGroup, labelFromUrl, normalizeUrl, setPlatforms } from "./tree";
+  import {
+    type Located,
+    baseName,
+    countItems,
+    isGroup,
+    labelFromPath,
+    labelFromUrl,
+    normalizeUrl,
+    setPlatforms,
+  } from "./tree";
 
   interface Props {
     item: Item;
@@ -22,10 +33,23 @@
     ondelete: () => void;
     /** Focus the name field, for an item just added. */
     focusName: boolean;
+    /** Browser preview: open the app picker with this search typed. */
+    pickerSearch?: string | null;
   }
 
-  let { item, located, info, moveTargets, problem, ontouch, onshift, onmoveto, ondelete, focusName }: Props =
-    $props();
+  let {
+    item,
+    located,
+    info,
+    moveTargets,
+    problem,
+    ontouch,
+    onshift,
+    onmoveto,
+    ondelete,
+    focusName,
+    pickerSearch = null,
+  }: Props = $props();
 
   const os = $derived(info.os);
   const osName = $derived(OS_NAMES[os]);
@@ -107,6 +131,36 @@
     if (!item.label.trim()) item.label = labelFromUrl(item.url);
     ontouch("url");
   }
+
+  let choosingApp = $state(false);
+  $effect(() => {
+    if (pickerSearch !== null && item.type === "app") choosingApp = true;
+  });
+  /** The name the last app picked here gave the item, so picking again can replace it. */
+  let pickedName: string | null = null;
+
+  function useApp(app: InstalledApp) {
+    if (item.type !== "app") return;
+    const label = item.label.trim();
+    if (!label || label === pickedName || label === labelFromPath(item.path)) item.label = app.name;
+    pickedName = app.name;
+    item.path = app.path;
+    ontouch("path");
+  }
+
+  /** A file or folder chosen with Browse…: fill the field, and name the item if it has no name. */
+  async function browse(field: "path" | "file" | "cwd" | "browser", title: string, folder = false) {
+    const picked = await pickPath({ title, folder });
+    if (picked === null) return;
+    if (field === "cwd" || field === "browser") {
+      setOptional(field, picked);
+      return;
+    }
+    if (!item.label.trim()) item.label = item.type === "path" ? baseName(picked) : labelFromPath(picked);
+    if (item.type === "script") item.file = picked;
+    else if (item.type === "app" || item.type === "path") item.path = picked;
+    ontouch(field);
+  }
 </script>
 
 {#snippet note(field: string, hint?: string)}
@@ -164,16 +218,19 @@
       <div class="field">
         <label for="field-browser">Browser</label>
         <div>
-          <input
-            id="field-browser"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder="Your default browser"
-            value={item.browser ?? ""}
-            oninput={(e) => setOptional("browser", e.currentTarget.value)}
-            aria-describedby="field-browser-note"
-          />
+          <div class="with-buttons">
+            <input
+              id="field-browser"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="Your default browser"
+              value={item.browser ?? ""}
+              oninput={(e) => setOptional("browser", e.currentTarget.value)}
+              aria-describedby="field-browser-note"
+            />
+            <button type="button" class="button" onclick={() => browse("browser", "Choose a browser")}>Browse…</button>
+          </div>
           {@render note("browser", "To open it in another browser, enter that browser's path or name.")}
         </div>
       </div>
@@ -181,16 +238,20 @@
       <div class="field">
         <label for="field-path">App</label>
         <div>
-          <input
-            id="field-path"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            bind:value={item.path}
-            onblur={() => ontouch("path")}
-            aria-invalid={invalid("path")}
-            aria-describedby="field-path-note"
-          />
+          <div class="with-buttons">
+            <input
+              id="field-path"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              bind:value={item.path}
+              onblur={() => ontouch("path")}
+              aria-invalid={invalid("path")}
+              aria-describedby="field-path-note"
+            />
+            <button type="button" class="button" onclick={() => (choosingApp = true)}>Pick an app…</button>
+            <button type="button" class="button" onclick={() => browse("path", "Choose an app")}>Browse…</button>
+          </div>
           {@render note("path", "The program or its shortcut. You can also drop it onto this window.")}
         </div>
       </div>
@@ -216,7 +277,7 @@
       </div>
       <div class="field">
         <label for="field-cwd">Start in</label>
-        <div>
+        <div class="with-buttons">
           <input
             id="field-cwd"
             type="text"
@@ -226,22 +287,31 @@
             value={item.cwd ?? ""}
             oninput={(e) => setOptional("cwd", e.currentTarget.value)}
           />
+          <button type="button" class="button" onclick={() => browse("cwd", "Choose the folder to start in", true)}>
+            Browse…
+          </button>
         </div>
       </div>
     {:else if item.type === "path"}
       <div class="field">
         <label for="field-path">Path</label>
         <div>
-          <input
-            id="field-path"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            bind:value={item.path}
-            onblur={() => ontouch("path")}
-            aria-invalid={invalid("path")}
-            aria-describedby="field-path-note"
-          />
+          <div class="with-buttons">
+            <input
+              id="field-path"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              bind:value={item.path}
+              onblur={() => ontouch("path")}
+              aria-invalid={invalid("path")}
+              aria-describedby="field-path-note"
+            />
+            <button type="button" class="button" onclick={() => browse("path", "Choose a file")}>Choose file…</button>
+            <button type="button" class="button" onclick={() => browse("path", "Choose a folder", true)}>
+              Choose folder…
+            </button>
+          </div>
           {@render note("path", "A folder opens in the file manager, a file in the app your system uses for it. ~ is your home folder.")}
         </div>
       </div>
@@ -294,16 +364,19 @@
         <div class="field">
           <label for="field-file">Script file</label>
           <div>
-            <input
-              id="field-file"
-              type="text"
-              spellcheck="false"
-              autocomplete="off"
-              bind:value={item.file}
-              onblur={() => ontouch("file")}
-              aria-invalid={invalid("file")}
-              aria-describedby="field-file-note"
-            />
+            <div class="with-buttons">
+              <input
+                id="field-file"
+                type="text"
+                spellcheck="false"
+                autocomplete="off"
+                bind:value={item.file}
+                onblur={() => ontouch("file")}
+                aria-invalid={invalid("file")}
+                aria-describedby="field-file-note"
+              />
+              <button type="button" class="button" onclick={() => browse("file", "Choose a script")}>Browse…</button>
+            </div>
             {@render note("file")}
           </div>
         </div>
@@ -447,7 +520,28 @@
   </div>
 </form>
 
+{#if choosingApp}
+  <AppPicker
+    title={info.appPickerLabel}
+    search={pickerSearch ?? ""}
+    onpick={useApp}
+    onclose={() => (choosingApp = false)}
+  />
+{/if}
+
 <style>
+  .with-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .with-buttons input {
+    flex: 1 1 200px;
+    width: auto;
+    min-width: 0;
+  }
+
   .item-form {
     display: flex;
     flex-direction: column;

@@ -9,6 +9,8 @@
 // - `attempt=1`: try to save, showing every problem
 // - `problem=1`: pretend config.json couldn't be read
 // - `mode=portal|external`: pretend the desktop binds the shortcut
+// - `pick=<search>`: open the app picker for the selected app item, with
+//   that search typed (`pick=` for none)
 
 import type { HotkeyMode } from "../shared/types";
 import type { AddableType } from "./tree";
@@ -21,6 +23,8 @@ export interface SettingsPreview {
   attempt: boolean;
   problem: boolean;
   mode: HotkeyMode | null;
+  /** The app picker's search, or null to leave the picker closed. */
+  pick: string | null;
 }
 
 const ADDABLE = new Set(["group", "website", "app", "path", "script", "snippet", "system"]);
@@ -38,5 +42,6 @@ export function readSettingsPreview(search: string): SettingsPreview {
     attempt: params.get("attempt") === "1",
     problem: params.get("problem") === "1",
     mode: mode && MODES.has(mode) ? (mode as HotkeyMode) : null,
+    pick: params.get("pick"),
   };
 }

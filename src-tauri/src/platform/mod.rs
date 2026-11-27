@@ -12,6 +12,7 @@
 //! cross-platform API that several implementations share. They contain no OS
 //! checks. `file_storage` is shared by every OS too, with the few lines that
 //! differ (file permissions, syncing a directory) behind `cfg` inside it.
+//! `unix` holds what Linux and macOS share for starting programs and scripts.
 
 use serde::Serialize;
 use std::io;
@@ -34,6 +35,8 @@ pub mod fake;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod windows;
 
@@ -162,6 +165,124 @@ pub trait Hotkey: Send + Sync {
     fn bound(&self) -> Option<String>;
 }
 
+/// An app item to start. Paths arrive with `~` already expanded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppLaunch<'a> {
+    pub path: &'a str,
+    pub args: &'a [String],
+    /// The folder to start in, when the item names one.
+    pub cwd: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScriptSource<'a> {
+    Command(&'a str),
+    File(&'a str),
+}
+
+/// A script item to run. Paths arrive with `~` already expanded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptRun<'a> {
+    pub shell: Shell,
+    pub source: ScriptSource<'a>,
+    /// Open a terminal or console window for it, which stays open afterwards.
+    pub show_window: bool,
+    /// The folder it runs in.
+    pub cwd: Option<&'a Path>,
+}
+
+/// An app offered by Settings' app picker. Mirrors `InstalledApp` in
+/// `src/shared/types.ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub name: String,
+    /// What an app item's `path` is set to.
+    pub path: String,
+}
+
+/// An app for the first run's Apps group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefaultApp {
+    /// Makes the item's id, `apps/<slug>`.
+    pub slug: &'static str,
+    pub label: String,
+    pub path: String,
+}
+
+/// An app's or a file's icon, as image bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Icon {
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// Opening things: websites, files and folders, apps, scripts.
+///
+/// Failures carry a message meant for the user ("The system cannot find the
+/// file specified"); the caller says what was being opened.
+pub trait Launcher: Send + Sync {
+    /// Open `url` in the default browser, or in `browser` (a path, a
+    /// program name, or what the platform calls an app) when given.
+    fn open_url(&self, url: &str, browser: Option<&str>) -> anyhow::Result<()>;
+
+    /// Open a folder in the file manager, or a file in its default app.
+    fn open_path(&self, path: &str) -> anyhow::Result<()>;
+
+    fn launch_app(&self, app: &AppLaunch) -> anyhow::Result<()>;
+
+    /// Start a script without waiting for it to finish.
+    fn run_script(&self, script: &ScriptRun) -> anyhow::Result<()>;
+
+    /// The apps the system lists for the user, for Settings' app picker.
+    fn installed_apps(&self) -> anyhow::Result<Vec<InstalledApp>>;
+
+    /// The icon the system shows for the app or file at `path`, about 96
+    /// pixels across. `None` when it has none.
+    fn icon(&self, path: &str) -> anyhow::Result<Option<Icon>>;
+
+    /// A file manager, a text editor and a terminal, for the first run's
+    /// Apps group. Leaves out what this computer doesn't have.
+    fn default_apps(&self) -> Vec<DefaultApp>;
+}
+
+/// System and media actions.
+pub trait System: Send + Sync {
+    /// Run `action`, one of `Platform::system_actions`.
+    fn run(&self, action: SystemAction) -> anyhow::Result<()>;
+}
+
+/// The clipboard's text.
+pub trait Clipboard: Send + Sync {
+    /// The clipboard's text, or `None` when it holds something else or nothing.
+    fn text(&self) -> anyhow::Result<Option<String>>;
+
+    fn set_text(&self, text: &str) -> anyhow::Result<()>;
+
+    /// A number that changes whenever anything writes to the clipboard, on
+    /// platforms that keep one.
+    fn change_marker(&self) -> Option<u64>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteOutcome {
+    Pasted,
+    /// This platform can't paste into other apps: the text stays on the
+    /// clipboard for the user to paste.
+    CopiedOnly,
+}
+
+/// Typing into other apps.
+pub trait Input: Send + Sync {
+    /// Paste the clipboard into the app that has focus.
+    fn paste(&self) -> anyhow::Result<PasteOutcome>;
+}
+
+/// Desktop notifications, for what happened after the wheel closed.
+pub trait Notifier: Send + Sync {
+    fn notify(&self, app: &AppHandle, title: &str, body: &str) -> anyhow::Result<()>;
+}
+
 /// The files vrrl keeps: its config, and later the vault.
 pub trait Storage: Send + Sync {
     /// The file's contents, or `None` if it doesn't exist.
@@ -193,6 +314,11 @@ pub struct Platform {
     pub overlay: Box<dyn Overlay>,
     pub hotkey: Box<dyn Hotkey>,
     pub storage: Box<dyn Storage>,
+    pub launcher: Box<dyn Launcher>,
+    pub system: Box<dyn System>,
+    pub clipboard: Box<dyn Clipboard>,
+    pub input: Box<dyn Input>,
+    pub notifier: Box<dyn Notifier>,
 }
 
 impl Platform {

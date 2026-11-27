@@ -8,8 +8,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { ConfigView, GroupItem, PlatformInfo, Settings, WheelOpen } from "./types";
-import { fixtureConfigPath, fixturePlatformInfo, fixtureTree } from "./fixtures";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import type { ConfigView, GroupItem, InstalledApp, PlatformInfo, Settings, WheelOpen } from "./types";
+import {
+  fixtureConfigPath,
+  fixtureIcons,
+  fixtureInstalledApps,
+  fixturePlatformInfo,
+  fixtureTree,
+} from "./fixtures";
 import { forOs } from "./items";
 
 export const inTauri =
@@ -33,6 +40,31 @@ export async function execute(id: string): Promise<void> {
     return;
   }
   await invoke("execute", { id });
+}
+
+/** The icon of the app or file at `path`, as a `data:` URL, or null. */
+export async function appIcon(path: string): Promise<string | null> {
+  if (!inTauri) return fixtureIcons[path] ?? null;
+  return invoke<string | null>("app_icon", { path });
+}
+
+/** The apps the system lists, for the app picker. Rejects with a message. */
+export async function listInstalledApps(): Promise<InstalledApp[]> {
+  if (!inTauri) return fixtureInstalledApps;
+  return invoke<InstalledApp[]>("list_installed_apps");
+}
+
+/**
+ * Ask for a file, or with `folder` a folder. Resolves with its path, or
+ * null when the user cancels.
+ */
+export async function pickPath(options: { title: string; folder?: boolean }): Promise<string | null> {
+  if (!inTauri) {
+    console.info("[preview] pick path", options);
+    return null;
+  }
+  const picked = await openDialog({ title: options.title, directory: options.folder ?? false, multiple: false });
+  return typeof picked === "string" ? picked : null;
 }
 
 /** Hide the wheel. `restoreFocus` hands focus back to the app that had it. */
@@ -84,7 +116,7 @@ export async function onTreeChanged(
 export async function getConfig(): Promise<ConfigView> {
   if (!inTauri) {
     return {
-      settings: { hotkey: null },
+      settings: { hotkey: null, restoreClipboard: true },
       root: structuredClone(fixtureTree),
       autostart: false,
       path: fixtureConfigPath,

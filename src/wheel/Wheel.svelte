@@ -14,6 +14,7 @@
     openSettings,
   } from "../shared/api";
   import type { GroupItem, Point } from "../shared/types";
+  import { preloadIcons } from "../shared/appIcons.svelte";
   import Cylinder from "./Cylinder.svelte";
   import {
     type Effect,
@@ -36,7 +37,16 @@
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const announcement = $derived(intent ? (aimedItem(intent)?.label ?? "") : "");
+  const announcement = $derived.by(() => {
+    const label = intent ? (aimedItem(intent)?.label ?? "") : "";
+    return label && intent?.armed ? `${label}. Choose it again to confirm.` : label;
+  });
+
+  /** Use `root` from now on, and fetch its app icons before the wheel opens. */
+  function setTree(root: GroupItem) {
+    tree = root;
+    preloadIcons(root);
+  }
 
   function viewport() {
     return { width: window.innerWidth, height: window.innerHeight };
@@ -156,7 +166,7 @@
 
     void getTree().then((root) => {
       if (disposed) return;
-      tree = root;
+      setTree(root);
       if (!inTauri) {
         replayPreview();
         return;
@@ -164,7 +174,7 @@
       void onWheelOpen((event) => opened(event.cursor)).then(keep);
       void onWheelClose(reset).then(keep);
       // Settings saved: the next open uses the new items.
-      void onTreeChanged((root) => (tree = root)).then(keep);
+      void onTreeChanged(setTree).then(keep);
     });
 
     return () => {
@@ -188,12 +198,14 @@
   {#if intent}
     {#each intent.levels as level, depth (level.key)}
       {@const aim = intent.aim}
+      {@const armed = intent.armed}
       <Cylinder
         {level}
         {depth}
         aimedSlot={aim.depth === depth && aim.zone === "slot" ? aim.slot : null}
         hubAimed={aim.depth === depth && aim.zone === "hub" && intent.pointer !== null}
         openSlot={intent.levels[depth + 1]?.openedFrom ?? null}
+        confirm={armed?.depth === depth ? (armed.byKey ? "key" : "click") : null}
       />
     {/each}
   {/if}

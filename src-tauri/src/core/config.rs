@@ -30,13 +30,24 @@ pub struct Config {
     pub root: Item,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     /// The wheel's shortcut in Tauri accelerator syntax (`Ctrl+Alt+Space`).
     /// `None` uses the platform's default, so a copied config still gets
     /// the right one on another OS.
     pub hotkey: Option<String>,
+    /// After pasting a snippet, put back the text the clipboard held before.
+    pub restore_clipboard: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            hotkey: None,
+            restore_clipboard: true,
+        }
+    }
 }
 
 /// Something to fix before a config can be saved.
@@ -465,6 +476,18 @@ mod tests {
         let text = json!({ "version": 1, "root": { "id": "root", "label": "vrrl", "type": "group", "children": [] } });
         let config = parse(&text.to_string()).expect("parses");
         assert_eq!(config.settings, Settings::default());
+    }
+
+    #[test]
+    fn settings_saved_before_a_setting_existed_get_its_default() {
+        let text = json!({
+            "version": 1,
+            "settings": { "hotkey": "Ctrl+Alt+K" },
+            "root": { "id": "root", "label": "vrrl", "type": "group", "children": [] }
+        });
+        let settings = parse(&text.to_string()).expect("parses").settings;
+        assert_eq!(settings.hotkey.as_deref(), Some("Ctrl+Alt+K"));
+        assert!(settings.restore_clipboard);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! macOS implementation. Written alongside Windows but not built or tested
 //! until milestone 9 (a real Mac).
 
+mod launch;
 mod overlay;
+mod system;
 
 use super::file_storage::FileStorage;
 use super::native_hotkey::NativeHotkey;
@@ -35,5 +37,10 @@ pub fn platform() -> Platform {
         overlay: Box::new(overlay::MacOverlay),
         hotkey: Box::new(NativeHotkey::default()),
         storage: Box::new(FileStorage),
+        launcher: Box::new(launch::MacLauncher),
+        system: Box::new(system::MacSystem),
+        clipboard: Box::new(system::MacClipboard),
+        input: Box::new(system::MacInput),
+        notifier: Box::new(system::MacNotifier),
     }
 }

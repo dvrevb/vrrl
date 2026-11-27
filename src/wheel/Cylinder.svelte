@@ -10,6 +10,7 @@
   import { Tween, prefersReducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
   import type { Item } from "../shared/types";
+  import { iconImageFor } from "../shared/appIcons.svelte";
   import {
     ROOT_RADIUS,
     chamberLayout,
@@ -30,9 +31,11 @@
     hubAimed: boolean;
     /** The chamber that opened the next cylinder, if any. */
     openSlot: number | null;
+    /** The aimed item waits to be chosen again, by a click or a key press. */
+    confirm?: "click" | "key" | null;
   }
 
-  let { level, depth, aimedSlot, hubAimed, openSlot }: Props = $props();
+  let { level, depth, aimedSlot, hubAimed, openSlot, confirm = null }: Props = $props();
 
   const uid = `cyl${nextUid++}`;
   const TAU = Math.PI * 2;
@@ -53,6 +56,8 @@
     angle: number;
     item: Item | null;
     glyph: Glyph | null;
+    /** The app's own icon, once loaded. */
+    image: string | null;
   }
 
   const chambers = $derived.by((): Chamber[] =>
@@ -67,6 +72,7 @@
         y: Math.sin(angle) * layout.ring,
         item,
         glyph: item ? glyphFor(item) : null,
+        image: item ? iconImageFor(item) : null,
       };
     }),
   );
@@ -146,18 +152,24 @@
             {@const nickel = c.item.type === "password"}
             <g class:nickel>
               <circle class="head" r={layout.head} fill="url(#{uid}-{nickel ? 'nickel' : 'brass'})" />
-              <circle class="primer" r={layout.primer} />
-              {#if c.glyph}
-                {@const size = layout.primer * 1.4}
-                <g
-                  class="glyph"
-                  transform="translate({-size / 2} {-size / 2}) scale({size / 24})"
-                >
-                  {#each c.glyph.stroke as d, i (i)}<path {d} />{/each}
-                  {#each c.glyph.fill ?? [] as d, i (i)}<path class="filled" {d} />{/each}
-                </g>
+              {#if c.image}
+                <!-- An app's own icon reads at a glance: it covers the primer, inside the brass rim. -->
+                {@const size = layout.head * 1.25}
+                <image href={c.image} x={-size / 2} y={-size / 2} width={size} height={size} />
               {:else}
-                <text class="initial" font-size={layout.primer * 1.1}>{initialOf(c.item.label)}</text>
+                <circle class="primer" r={layout.primer} />
+                {#if c.glyph}
+                  {@const size = layout.primer * 1.4}
+                  <g
+                    class="glyph"
+                    transform="translate({-size / 2} {-size / 2}) scale({size / 24})"
+                  >
+                    {#each c.glyph.stroke as d, i (i)}<path {d} />{/each}
+                    {#each c.glyph.fill ?? [] as d, i (i)}<path class="filled" {d} />{/each}
+                  </g>
+                {:else}
+                  <text class="initial" font-size={layout.primer * 1.1}>{initialOf(c.item.label)}</text>
+                {/if}
               {/if}
             </g>
             {#if c.item.type === "group"}
@@ -193,7 +205,11 @@
   </svg>
 
   <div class="hub-text" style:width="{level.hubRadius * 1.7}px">
-    {#if aimedItem}
+    {#if aimedItem && confirm}
+      <!-- Asked as a question: choosing it again is the yes. -->
+      <span class="label">{aimedItem.label.trim()}?</span>
+      <span class="caption confirm">{confirm === "key" ? "Press again" : "Click again"}</span>
+    {:else if aimedItem}
       <span class="label">{aimedItem.label}</span>
     {:else if depth === 0}
       {@const gear = GLYPHS.gear!}
@@ -419,5 +435,10 @@
   .caption {
     font-size: 12px;
     line-height: 14px;
+  }
+
+  /* Muted against the name, so the name still says what will happen. */
+  .confirm {
+    color: #c9b88d;
   }
 </style>

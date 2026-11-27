@@ -58,6 +58,8 @@
   let selectedId = $state("root");
   /** An item just added, whose name field takes focus. */
   let fresh = $state<string | null>(null);
+  /** Browser preview only: open the app picker with this search. */
+  let previewPick = $state<string | null>(null);
   const expanded = new SvelteSet<string>();
 
   /** Fields the user has left, as `itemId:field`; their problems show. */
@@ -307,7 +309,10 @@
         saved = view;
         draft = structuredClone(toDraft(view));
         selectedId = view.root.id;
-        if (preview) applyPreview(preview);
+        if (preview) {
+          applyPreview(preview);
+          previewPick = preview.pick;
+        }
       } catch (e) {
         loadError = String(e);
       }
@@ -408,6 +413,7 @@
                   onmoveto={moveTo}
                   ondelete={remove}
                   focusName={fresh === located.item.id}
+                  pickerSearch={previewPick}
                 />
               {/key}
             {:else}

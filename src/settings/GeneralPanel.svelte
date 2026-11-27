@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The wheel's shortcut, starting at sign-in, and where the config lives.
+  // The wheel's shortcut, the clipboard after pasting, starting at sign-in,
+  // and where the config lives.
   // How the shortcut is set depends on the platform's hotkey mode.
   import type { PlatformInfo, Settings } from "../shared/types";
   import { acceleratorFor, formatAccelerator, isModifierOnly } from "./hotkey";
@@ -105,6 +106,19 @@
       {/if}
     </div>
   </section>
+
+  {#if info.features.paste}
+    <section class="field" aria-labelledby="snippets-label">
+      <span class="label" id="snippets-label">Snippets</span>
+      <div>
+        <label class="choice static">
+          <input type="checkbox" bind:checked={settings.restoreClipboard} />
+          Put back what was on the clipboard after pasting a snippet
+        </label>
+        <p class="note">Only text comes back: a copied picture or file is replaced by the snippet.</p>
+      </div>
+    </section>
+  {/if}
 
   <section class="field" aria-labelledby="start-label">
     <span class="label" id="start-label">Starting</span>

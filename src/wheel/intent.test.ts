@@ -9,6 +9,7 @@ import {
   aimedItem,
   click,
   key,
+  needsConfirmation,
   openWheel,
   pointerMove,
   scrollWheel,
@@ -499,5 +500,70 @@ describe("keyboard", () => {
     const keyboardAim = s.aim;
     pointerMove(s, toward(center, 1, 6, 101), 20);
     expect(s.aim).toEqual(keyboardAim);
+  });
+});
+
+describe("confirming", () => {
+  // 0: Shut down (asks first), 1: Lock (runs at once), 2: a leaf.
+  const power = group("root", [
+    { type: "system", id: "off", label: "Shut down", action: "shutdown" },
+    { type: "system", id: "lock", label: "Lock", action: "lock" },
+    leaf("x"),
+  ]);
+  const openPower = () => openWheel(power, center, viewport);
+  const at = (s: Intent, slot: number, distance = 100) => toward(center, slot, s.levels[0]!.chambers, distance);
+
+  it("asks only for actions that are hard to undo", () => {
+    expect(needsConfirmation(power.children[0]!)).toBe(true);
+    expect(needsConfirmation(power.children[1]!)).toBe(false);
+    expect(needsConfirmation({ type: "system", id: "t", label: "t", action: "emptyTrash" })).toBe(true);
+    expect(needsConfirmation(leaf("x"))).toBe(false);
+  });
+
+  it("runs a shutdown on the second click", () => {
+    const s = openPower();
+    expect(click(s, at(s, 0), 0)).toEqual([]);
+    expect(s.armed).toEqual({ depth: 0, slot: 0, byKey: false });
+    expect(click(s, at(s, 0), 500)).toEqual([{ type: "execute", id: "off" }]);
+    expect(s.armed).toBeNull();
+  });
+
+  it("runs other actions on the first click", () => {
+    const s = openPower();
+    expect(click(s, at(s, 1), 0)).toEqual([{ type: "execute", id: "lock" }]);
+  });
+
+  it("stays armed while the pointer moves within the chamber", () => {
+    const s = openPower();
+    click(s, at(s, 0), 0);
+    pointerMove(s, at(s, 0, 110), 100);
+    expect(click(s, at(s, 0, 110), 200)).toEqual([{ type: "execute", id: "off" }]);
+  });
+
+  it("forgets the first click once the aim moves away", () => {
+    const s = openPower();
+    click(s, at(s, 0), 0);
+    pointerMove(s, at(s, 2), 100);
+    expect(s.armed).toBeNull();
+    pointerMove(s, at(s, 0), 200);
+    expect(click(s, at(s, 0), 300)).toEqual([]);
+  });
+
+  it("confirms from the keyboard with the same number or Enter", () => {
+    const s = openPower();
+    expect(key(s, "1", 0)).toEqual([]);
+    expect(s.armed).toEqual({ depth: 0, slot: 0, byKey: true });
+    expect(key(s, "1", 100)).toEqual([{ type: "execute", id: "off" }]);
+
+    key(s, "1", 200);
+    expect(key(s, "Enter", 300)).toEqual([{ type: "execute", id: "off" }]);
+  });
+
+  it("forgets the first press when another chamber is chosen", () => {
+    const s = openPower();
+    key(s, "1", 0);
+    key(s, "ArrowRight", 100);
+    key(s, "ArrowLeft", 200);
+    expect(key(s, "Enter", 300)).toEqual([]);
   });
 });

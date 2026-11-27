@@ -11,12 +11,15 @@ describe("readSettingsPreview", () => {
       attempt: false,
       problem: false,
       mode: null,
+      pick: null,
     });
   });
 
   it("reads every parameter", () => {
     expect(
-      readSettingsPreview("?tab=general&select=websites/github&add=script&rename=Git%20hub&attempt=1&problem=1&mode=portal"),
+      readSettingsPreview(
+        "?tab=general&select=websites/github&add=script&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st",
+      ),
     ).toEqual({
       tab: "general",
       select: "websites/github",
@@ -25,7 +28,12 @@ describe("readSettingsPreview", () => {
       attempt: true,
       problem: true,
       mode: "portal",
+      pick: "st",
     });
+  });
+
+  it("opens the app picker with an empty search", () => {
+    expect(readSettingsPreview("?pick=").pick).toBe("");
   });
 
   it("ignores values it doesn't know", () => {

@@ -10,6 +10,8 @@ fn main() {
             "open_settings",
             "get_config",
             "save_config",
+            "app_icon",
+            "list_installed_apps",
         ]),
     ))
     .expect("failed to run tauri-build");

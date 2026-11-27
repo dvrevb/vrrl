@@ -2,13 +2,13 @@
 //! `capabilities/*.json`.
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::core::config::{self, Config, ConfigState, Problem, Rules, Settings};
 use crate::core::model::Item;
-use crate::platform::{HotkeyMode, Platform, PlatformInfo};
-use crate::{settings_window, wheel};
+use crate::platform::{HotkeyMode, InstalledApp, Platform, PlatformInfo};
+use crate::{actions, settings_window, wheel};
 
 #[tauri::command]
 pub fn get_platform_info(platform: State<'_, Platform>) -> PlatformInfo {
@@ -21,17 +21,39 @@ pub fn get_tree(config: State<'_, ConfigState>) -> Item {
     config.wheel_tree()
 }
 
-/// Run the item with `id` and close the wheel.
+/// Close the wheel, give focus back to the app the user was in, and run the
+/// item with `id` there. What goes wrong from then on is reported as a
+/// notification.
 #[tauri::command]
 pub fn execute(app: AppHandle, config: State<'_, ConfigState>, id: String) -> Result<(), String> {
     let item = config.wheel_item(&id).ok_or_else(|| format!("No item with id {id}"))?;
     if item.is_group() {
         return Err(format!("{} is a group, not something to run", item.label));
     }
-    // Actions arrive in milestone 4. Until then the selection is only logged.
-    log::info!("Selected {} \"{}\" ({})", item.kind_name(), item.label, item.id);
     wheel::hide(&app, true);
+    actions::run_in_background(&app, item, config.config().settings.restore_clipboard);
     Ok(())
+}
+
+/// The icon for an app item's `path`, as a `data:` URL, or null.
+#[tauri::command]
+pub async fn app_icon(app: AppHandle, path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || actions::icon_url(&app, &path))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The apps Settings' app picker offers.
+#[tauri::command]
+pub async fn list_installed_apps(app: AppHandle) -> Result<Vec<InstalledApp>, String> {
+    let listed = tauri::async_runtime::spawn_blocking(move || app.state::<Platform>().launcher.installed_apps())
+        .await
+        .map_err(|e| e.to_string())?;
+    listed.map_err(|e| {
+        log::warn!("Couldn't list the installed apps: {e:#}");
+        format!("vrrl couldn't list the installed apps: {e:#}")
+    })
 }
 
 #[tauri::command]

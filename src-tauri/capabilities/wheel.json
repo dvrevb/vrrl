@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "wheel",
-  "description": "The wheel overlay: hear when it opens and closes, read the item tree, run an item, close itself, open Settings.",
+  "description": "The wheel overlay: hear when it opens and closes, read the item tree and app icons, run an item, close itself, open Settings.",
   "windows": ["wheel"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-platform-info",
     "allow-get-tree",
+    "allow-app-icon",
     "allow-execute",
     "allow-hide-wheel",
     "allow-open-settings"

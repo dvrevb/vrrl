@@ -1,7 +1,10 @@
 //! Linux X11 session.
 
+mod input;
 mod overlay;
 
+use super::clipboard::{LinuxClipboard, LinuxNotifier};
+use super::launch::LinuxLauncher;
 use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS};
 use crate::core::model::SystemAction;
 use crate::platform::file_storage::FileStorage;
@@ -27,5 +30,10 @@ pub fn platform() -> Platform {
         overlay: Box::new(overlay::X11Overlay::default()),
         hotkey: Box::new(NativeHotkey::default()),
         storage: Box::new(FileStorage),
+        launcher: Box::new(LinuxLauncher),
+        system: Box::new(input::X11System),
+        clipboard: Box::new(LinuxClipboard::default()),
+        input: Box::new(input::X11Input),
+        notifier: Box::new(LinuxNotifier),
     }
 }

@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Pick one of the wheel's built-in glyphs, or let the wheel choose by kind.
+  // Pick one of the wheel's built-in glyphs, or let the wheel choose by kind
+  // (an app's own icon, for apps).
   import type { Item } from "../shared/types";
+  import { iconImageFor } from "../shared/appIcons.svelte";
   import { GLYPHS, glyphFor, initialOf } from "../wheel/icons";
   import GlyphIcon from "./GlyphIcon.svelte";
 
@@ -14,8 +16,13 @@
 
   const names = Object.keys(GLYPHS).filter((name) => name !== "gear");
   const automatic = $derived(glyphFor({ ...item, icon: undefined } as Item));
+  const automaticImage = $derived(iconImageFor({ ...item, icon: undefined } as Item));
   const current = $derived(glyphFor(item));
+  const currentImage = $derived(iconImageFor(item));
   const initial = $derived(initialOf(item.label));
+  const automaticName = $derived(
+    item.type === "app" ? "The app's own icon" : automatic ? "Chosen by kind" : "First letter of the name",
+  );
 
   /** `playPause` reads as "Play pause". */
   const human = (name: string) => {
@@ -31,18 +38,18 @@
 
 <div class="icon-picker">
   <div class="current">
-    <span class="swatch"><GlyphIcon glyph={current} {initial} size={20} /></span>
-    <span>{item.icon && GLYPHS[item.icon] ? human(item.icon) : automatic ? "Chosen by kind" : "First letter of the name"}</span>
+    <span class="swatch"><GlyphIcon glyph={current} image={currentImage} {initial} size={20} /></span>
+    <span>{item.icon && GLYPHS[item.icon] ? human(item.icon) : automaticName}</span>
     <button type="button" class="button quiet" aria-expanded={open} onclick={() => (open = !open)}>
       {open ? "Done" : "Change icon"}
     </button>
   </div>
   {#if open}
     <div class="grid" role="radiogroup" aria-label="Icon">
-      <label class="option" title={automatic ? "Chosen by kind" : "First letter of the name"}>
+      <label class="option" title={automaticName}>
         <input type="radio" name="icon-{item.id}" checked={!item.icon} onchange={() => choose(undefined)} />
-        <span class="face"><GlyphIcon glyph={automatic} {initial} size={20} /></span>
-        <span class="visually-hidden">{automatic ? "Chosen by kind" : "First letter of the name"}</span>
+        <span class="face"><GlyphIcon glyph={automatic} image={automaticImage} {initial} size={20} /></span>
+        <span class="visually-hidden">{automaticName}</span>
       </label>
       {#each names as name (name)}
         <label class="option" title={human(name)}>

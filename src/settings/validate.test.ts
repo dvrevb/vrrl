@@ -4,7 +4,7 @@ import { fixturePlatformInfo as info } from "../shared/fixtures";
 import { hotkeyProblem, validateConfig } from "./validate";
 
 const root = (children: Item[]): GroupItem => ({ type: "group", id: "root", label: "vrrl", children });
-const settings: Settings = { hotkey: null };
+const settings: Settings = { hotkey: null, restoreClipboard: true };
 const found = (children: Item[], s: Settings = settings) =>
   validateConfig(s, root(children), info).map((p) => [p.itemId, p.field]);
 
@@ -110,8 +110,8 @@ describe("validateConfig", () => {
   });
 
   it("checks the shortcut setting", () => {
-    expect(found([], { hotkey: "Shift+K" })).toEqual([[null, "hotkey"]]);
-    expect(found([], { hotkey: "Ctrl+Alt+K" })).toEqual([]);
+    expect(found([], { ...settings, hotkey: "Shift+K" })).toEqual([[null, "hotkey"]]);
+    expect(found([], { ...settings, hotkey: "Ctrl+Alt+K" })).toEqual([]);
   });
 });
 

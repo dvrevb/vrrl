@@ -1,6 +1,7 @@
 // Shapes shared with Rust. Field names match the serde (camelCase) output
 // of `src-tauri/src/platform/mod.rs`, `src-tauri/src/core/model.rs`,
 // `src-tauri/src/core/config.rs` and `src-tauri/src/commands.rs`.
+// `InstalledApp` mirrors `platform::InstalledApp`.
 
 export type Os = "windows" | "macos" | "linux";
 
@@ -107,6 +108,15 @@ export interface PlatformInfo {
 export interface Settings {
   /** The wheel's shortcut (`Ctrl+Alt+Space`), or null for the platform default. */
   hotkey: string | null;
+  /** After pasting a snippet, put back the text the clipboard held before. */
+  restoreClipboard: boolean;
+}
+
+/** An app Settings' app picker offers (`list_installed_apps`). */
+export interface InstalledApp {
+  name: string;
+  /** What an app item's `path` is set to. */
+  path: string;
 }
 
 /** What Settings edits, as returned by `get_config` and `save_config`. */

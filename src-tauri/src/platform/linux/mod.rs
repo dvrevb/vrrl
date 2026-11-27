@@ -3,8 +3,14 @@
 //! The session decides, not the GDK backend: under Wayland, X11 grabs made
 //! through XWayland aren't global, so XWayland doesn't count as X11 here.
 
+mod clipboard;
+mod desktop_entry;
+mod icons;
+mod launch;
+mod system;
 mod wayland;
 mod x11;
+mod xdg;
 
 use super::{ModifierLabels, Platform, Session};
 use crate::core::model::Shell;

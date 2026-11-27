@@ -1,3 +1,4 @@
+mod actions;
 mod commands;
 mod core;
 mod platform;
@@ -31,7 +32,9 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
-        ));
+        ))
+        // Settings' Browse… buttons.
+        .plugin(tauri_plugin_dialog::init());
     if native_hotkey {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
@@ -40,6 +43,7 @@ pub fn run() {
         .manage(platform)
         .manage(wheel::WheelState::default())
         .manage(TriggerState::default())
+        .manage(actions::IconCache::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
             commands::get_tree,
@@ -47,7 +51,9 @@ pub fn run() {
             commands::hide_wheel,
             commands::open_settings,
             commands::get_config,
-            commands::save_config
+            commands::save_config,
+            commands::app_icon,
+            commands::list_installed_apps
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -95,6 +101,7 @@ fn load_config(app: &AppHandle) -> anyhow::Result<ConfigState> {
     let state = ConfigState::load(&*platform.storage, path, platform.os, || {
         defaults::default_config(&Machine {
             system_actions: platform.system_actions,
+            apps: platform.launcher.default_apps(),
             home: paths.home_dir().ok(),
             documents: paths.document_dir().ok(),
             downloads: paths.download_dir().ok(),

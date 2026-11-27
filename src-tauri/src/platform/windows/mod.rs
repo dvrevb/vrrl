@@ -1,6 +1,15 @@
 //! Windows implementation.
 
+mod apps;
+mod clipboard;
+mod com;
+mod icons;
+mod keys;
+mod launch;
+mod notify;
 mod overlay;
+mod shell;
+mod system;
 
 use super::file_storage::FileStorage;
 use super::native_hotkey::NativeHotkey;
@@ -32,5 +41,10 @@ pub fn platform() -> Platform {
         overlay: Box::new(overlay::WindowsOverlay),
         hotkey: Box::new(NativeHotkey::default()),
         storage: Box::new(FileStorage),
+        launcher: Box::new(launch::WindowsLauncher),
+        system: Box::new(system::WindowsSystem),
+        clipboard: Box::new(clipboard::WindowsClipboard),
+        input: Box::new(clipboard::WindowsInput),
+        notifier: Box::new(notify::WindowsNotifier),
     }
 }

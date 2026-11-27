@@ -110,6 +110,16 @@ export function glyphFor(item: Item): Glyph | null {
   }
 }
 
+/**
+ * The path whose own icon an item shows: an app's, unless a glyph was
+ * picked for it. Null for everything else.
+ */
+export function iconSourceFor(item: Item): string | null {
+  if (item.type !== "app" || (item.icon && GLYPHS[item.icon])) return null;
+  const path = item.path.trim();
+  return path === "" ? null : path;
+}
+
 /** The first letter or digit of a label, for items without a glyph. */
 export function initialOf(label: string): string {
   const match = label.match(/[\p{L}\p{N}]/u);

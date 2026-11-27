@@ -140,6 +140,13 @@ export function baseName(path: string): string {
   return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path;
 }
 
+/** A name for an app or script picked by its file: the file's name without its extension. */
+export function labelFromPath(path: string): string {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
 /**
  * The item a dropped file becomes: an app for programs and shortcuts, a
  * script for script files this system can run, a file or folder otherwise.

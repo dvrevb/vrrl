@@ -4,14 +4,15 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, WebviewWindow};
 
 use super::{
-    FocusToken, Features, Hotkey, HotkeyMode, ModifierLabels, Os, Overlay, OverlayContext,
-    Platform, Storage, TriggerFn, lock,
+    AppLaunch, Clipboard, DefaultApp, FocusToken, Features, Hotkey, HotkeyMode, Icon, Input, InstalledApp,
+    Launcher, ModifierLabels, Notifier, Os, Overlay, OverlayContext, PasteOutcome, Platform, ScriptRun,
+    ScriptSource, Storage, System, TriggerFn, lock,
 };
 use crate::core::model::{Shell, SystemAction};
 
@@ -117,6 +118,196 @@ impl Storage for FakeStorage {
     }
 }
 
+/// What `FakeLauncher` was asked to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Call {
+    OpenUrl {
+        url: String,
+        browser: Option<String>,
+    },
+    OpenPath(String),
+    LaunchApp {
+        path: String,
+        args: Vec<String>,
+        cwd: Option<String>,
+    },
+    RunScript {
+        shell: Shell,
+        command: Option<String>,
+        file: Option<String>,
+        show_window: bool,
+        cwd: Option<PathBuf>,
+    },
+}
+
+/// Records what it's asked to open. Set `fail` to make every call fail with
+/// that message.
+#[derive(Default)]
+pub struct FakeLauncher {
+    pub calls: Mutex<Vec<Call>>,
+    pub fail: Mutex<Option<String>>,
+}
+
+impl FakeLauncher {
+    fn record(&self, call: Call) -> anyhow::Result<()> {
+        if let Some(message) = lock(&self.fail).clone() {
+            anyhow::bail!(message);
+        }
+        lock(&self.calls).push(call);
+        Ok(())
+    }
+}
+
+impl Launcher for FakeLauncher {
+    fn open_url(&self, url: &str, browser: Option<&str>) -> anyhow::Result<()> {
+        self.record(Call::OpenUrl {
+            url: url.to_owned(),
+            browser: browser.map(str::to_owned),
+        })
+    }
+
+    fn open_path(&self, path: &str) -> anyhow::Result<()> {
+        self.record(Call::OpenPath(path.to_owned()))
+    }
+
+    fn launch_app(&self, app: &AppLaunch) -> anyhow::Result<()> {
+        self.record(Call::LaunchApp {
+            path: app.path.to_owned(),
+            args: app.args.to_vec(),
+            cwd: app.cwd.map(str::to_owned),
+        })
+    }
+
+    fn run_script(&self, script: &ScriptRun) -> anyhow::Result<()> {
+        let (command, file) = match script.source {
+            ScriptSource::Command(c) => (Some(c.to_owned()), None),
+            ScriptSource::File(f) => (None, Some(f.to_owned())),
+        };
+        self.record(Call::RunScript {
+            shell: script.shell,
+            command,
+            file,
+            show_window: script.show_window,
+            cwd: script.cwd.map(Path::to_path_buf),
+        })
+    }
+
+    fn installed_apps(&self) -> anyhow::Result<Vec<InstalledApp>> {
+        Ok(Vec::new())
+    }
+
+    fn icon(&self, _path: &str) -> anyhow::Result<Option<Icon>> {
+        Ok(None)
+    }
+
+    fn default_apps(&self) -> Vec<DefaultApp> {
+        Vec::new()
+    }
+}
+
+#[derive(Default)]
+pub struct FakeSystem {
+    pub ran: Mutex<Vec<SystemAction>>,
+}
+
+impl System for FakeSystem {
+    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
+        lock(&self.ran).push(action);
+        Ok(())
+    }
+}
+
+/// Clipboard text in memory, with or without a change counter.
+pub struct FakeClipboard {
+    pub text: Mutex<Option<String>>,
+    has_marker: bool,
+    writes: AtomicU64,
+}
+
+impl FakeClipboard {
+    /// Like Windows and macOS, which count clipboard changes.
+    pub fn with_marker() -> Self {
+        Self {
+            text: Mutex::new(None),
+            has_marker: true,
+            writes: AtomicU64::new(0),
+        }
+    }
+
+    /// Like Linux, which doesn't.
+    pub fn without_marker() -> Self {
+        Self {
+            has_marker: false,
+            ..Self::with_marker()
+        }
+    }
+}
+
+impl Clipboard for FakeClipboard {
+    fn text(&self) -> anyhow::Result<Option<String>> {
+        Ok(lock(&self.text).clone())
+    }
+
+    fn set_text(&self, text: &str) -> anyhow::Result<()> {
+        *lock(&self.text) = Some(text.to_owned());
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn change_marker(&self) -> Option<u64> {
+        self.has_marker.then(|| self.writes.load(Ordering::Relaxed))
+    }
+}
+
+/// Records each paste, with the clipboard's text at that moment.
+pub struct FakeInput {
+    outcome: PasteOutcome,
+    clipboard: Option<Arc<FakeClipboard>>,
+    pub pasted: Mutex<Vec<Option<String>>>,
+}
+
+impl FakeInput {
+    /// Pastes what's on `clipboard`.
+    pub fn pasting(clipboard: &Arc<FakeClipboard>) -> Self {
+        Self {
+            outcome: PasteOutcome::Pasted,
+            clipboard: Some(clipboard.clone()),
+            pasted: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Like Wayland, which can't paste into other apps.
+    pub fn copying_only() -> Self {
+        Self {
+            outcome: PasteOutcome::CopiedOnly,
+            clipboard: None,
+            pasted: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl Input for FakeInput {
+    fn paste(&self) -> anyhow::Result<PasteOutcome> {
+        if self.outcome == PasteOutcome::Pasted {
+            let text = self.clipboard.as_ref().and_then(|c| lock(&c.text).clone());
+            lock(&self.pasted).push(text);
+        }
+        Ok(self.outcome)
+    }
+}
+
+#[derive(Default)]
+pub struct FakeNotifier {
+    pub shown: Mutex<Vec<(String, String)>>,
+}
+
+impl Notifier for FakeNotifier {
+    fn notify(&self, _app: &AppHandle, title: &str, body: &str) -> anyhow::Result<()> {
+        lock(&self.shown).push((title.to_owned(), body.to_owned()));
+        Ok(())
+    }
+}
+
 /// A Windows-like platform with a bound `Ctrl+Alt+Space` hotkey.
 pub fn platform() -> Platform {
     Platform {
@@ -146,5 +337,10 @@ pub fn platform() -> Platform {
             bound: Mutex::new(Some("Ctrl+Alt+Space".to_owned())),
         }),
         storage: Box::new(FakeStorage::default()),
+        launcher: Box::new(FakeLauncher::default()),
+        system: Box::new(FakeSystem::default()),
+        clipboard: Box::new(FakeClipboard::with_marker()),
+        input: Box::new(FakeInput::copying_only()),
+        notifier: Box::new(FakeNotifier::default()),
     }
 }

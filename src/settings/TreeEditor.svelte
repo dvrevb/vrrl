@@ -9,6 +9,7 @@
   import type { SvelteSet } from "svelte/reactivity";
   import type { GroupItem, Item, Os } from "../shared/types";
   import { showsOn } from "../shared/items";
+  import { iconImageFor } from "../shared/appIcons.svelte";
   import { glyphFor, initialOf } from "../wheel/icons";
   import GlyphIcon from "./GlyphIcon.svelte";
   import { OS_NAMES, TYPE_NAMES } from "./labels";
@@ -340,7 +341,11 @@
         {#if isRoot}
           {@render cylinderMark()}
         {:else}
-          <GlyphIcon glyph={glyphFor(item)} initial={initialOf(name || TYPE_NAMES[item.type])} />
+          <GlyphIcon
+            glyph={glyphFor(item)}
+            image={iconImageFor(item)}
+            initial={initialOf(name || TYPE_NAMES[item.type])}
+          />
         {/if}
         <span class="label" class:unnamed={!name}>{name || `New ${TYPE_NAMES[item.type].toLowerCase()}`}</span>
         {#if row.ownHidden}<span class="tag">Not on {OS_NAMES[os]}</span>{/if}

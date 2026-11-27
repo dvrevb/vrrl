@@ -3,6 +3,9 @@
 mod overlay;
 mod portal_hotkey;
 
+use super::clipboard::{CopyOnlyInput, LinuxClipboard, LinuxNotifier};
+use super::launch::LinuxLauncher;
+use super::system::LinuxSystem;
 use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS};
 use crate::core::model::SystemAction;
 use crate::platform::file_storage::FileStorage;
@@ -45,5 +48,10 @@ pub fn platform() -> Platform {
         overlay: Box::new(overlay::WaylandOverlay),
         hotkey: Box::new(portal_hotkey::PortalHotkey::default()),
         storage: Box::new(FileStorage),
+        launcher: Box::new(LinuxLauncher),
+        system: Box::new(LinuxSystem),
+        clipboard: Box::new(LinuxClipboard::default()),
+        input: Box::new(CopyOnlyInput),
+        notifier: Box::new(LinuxNotifier),
     }
 }

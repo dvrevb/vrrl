@@ -1,4 +1,4 @@
-import type { GroupItem, Item, PlatformInfo, SystemAction } from "./types";
+import type { GroupItem, InstalledApp, Item, PlatformInfo, SystemAction } from "./types";
 
 const ALL_ACTIONS: SystemAction[] = [
   "lock",
@@ -40,6 +40,47 @@ export const fixturePlatformInfo: PlatformInfo = {
 
 /** Where the browser preview pretends config.json lives. */
 export const fixtureConfigPath = "C:\\Users\\you\\AppData\\Roaming\\com.vrrl.launcher\\config.json";
+
+const appsFolder = (id: string) => `shell:AppsFolder\\${id}`;
+
+/** What the browser preview's app picker lists. */
+export const fixtureInstalledApps: InstalledApp[] = [
+  { name: "Calculator", path: appsFolder("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App") },
+  { name: "File Explorer", path: appsFolder("Microsoft.Windows.Explorer") },
+  { name: "Firefox", path: appsFolder("308046B0AF4A39CB") },
+  { name: "GIMP 2.10.38", path: appsFolder("{6D809377-6AF0-444B-8957-A3773F02200E}\\GIMP 2\\bin\\gimp-2.10.exe") },
+  { name: "Notepad", path: appsFolder("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App") },
+  { name: "Paint", path: appsFolder("Microsoft.Paint_8wekyb3d8bbwe!App") },
+  { name: "Settings", path: appsFolder("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel") },
+  { name: "Snipping Tool", path: appsFolder("Microsoft.ScreenSketch_8wekyb3d8bbwe!App") },
+  { name: "Spotify", path: appsFolder("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") },
+  { name: "Task Manager", path: appsFolder("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\Taskmgr.exe") },
+  { name: "Terminal", path: appsFolder("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App") },
+  { name: "Visual Studio Code", path: appsFolder("Microsoft.VisualStudioCode") },
+];
+
+const svgIcon = (body: string) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>`)}`;
+
+/**
+ * Stand-ins for app icons in the browser preview, so its screenshots show
+ * full-colour icons the way the app does. Paths without one show the
+ * label's first letter.
+ */
+export const fixtureIcons: Record<string, string> = {
+  "code.exe": svgIcon(
+    '<rect x="4" y="4" width="56" height="56" rx="12" fill="#1f7fd1"/><path d="M40 14 22 32l18 18M40 14v36" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>',
+  ),
+  "notepad.exe": svgIcon(
+    '<rect x="12" y="6" width="40" height="52" rx="5" fill="#e8f1fb" stroke="#4a8fd8" stroke-width="3"/><path d="M20 22h24M20 32h24M20 42h16" stroke="#4a8fd8" stroke-width="3"/>',
+  ),
+  [appsFolder("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")]: svgIcon(
+    '<rect x="10" y="4" width="44" height="56" rx="8" fill="#3b3f45"/><rect x="16" y="10" width="32" height="12" rx="2" fill="#9fd4ff"/><g fill="#e6e6e6"><circle cx="22" cy="32" r="4"/><circle cx="32" cy="32" r="4"/><circle cx="42" cy="32" r="4"/><circle cx="22" cy="44" r="4"/><circle cx="32" cy="44" r="4"/><circle cx="42" cy="44" r="4"/></g>',
+  ),
+  [appsFolder("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")]: svgIcon(
+    '<rect x="4" y="8" width="56" height="48" rx="8" fill="#2b2b2b"/><path d="m14 24 10 8-10 8M30 42h16" fill="none" stroke="#f2f2f2" stroke-width="4" stroke-linecap="round"/>',
+  ),
+};
 
 const group = (
   id: string,

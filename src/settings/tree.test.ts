@@ -9,6 +9,7 @@ import {
   groups,
   insertItem,
   itemFromPath,
+  labelFromPath,
   labelFromUrl,
   locate,
   moveItem,
@@ -167,6 +168,15 @@ describe("newItem", () => {
   it("starts a system action with one this system supports", () => {
     const info = { ...fixturePlatformInfo, systemActions: ["mute" as const] };
     expect(newItem("system", "s", info)).toMatchObject({ action: "mute" });
+  });
+});
+
+describe("labelFromPath", () => {
+  it("names an item after the file, without its extension", () => {
+    expect(labelFromPath("C:\\Program Files\\GIMP 2\\bin\\gimp-2.10.exe")).toBe("gimp-2.10");
+    expect(labelFromPath("/Applications/Safari.app/")).toBe("Safari");
+    expect(labelFromPath("/usr/bin/htop")).toBe("htop");
+    expect(labelFromPath("/home/ada/.profile")).toBe(".profile");
   });
 });
 

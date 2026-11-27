@@ -1,12 +1,12 @@
 //! The config a new install starts with. Every item is editable later.
 //!
-//! Apps and passwords start empty: apps come from the installed-app list
-//! and passwords from the vault, in later milestones.
+//! Passwords start empty: they come from the vault.
 
 use std::path::{Path, PathBuf};
 
 use super::config::{Config, Settings, VERSION};
 use super::model::{Item, ItemKind, SnippetMode, SystemAction};
+use crate::platform::DefaultApp;
 
 pub const ROOT_ID: &str = "root";
 
@@ -14,6 +14,8 @@ pub const ROOT_ID: &str = "root";
 pub struct Machine<'a> {
     /// System actions this platform can run; the others are left out.
     pub system_actions: &'a [SystemAction],
+    /// The platform's file manager, text editor and terminal.
+    pub apps: Vec<DefaultApp>,
     pub home: Option<PathBuf>,
     /// The Documents and Downloads folders, which can live outside the home
     /// folder (redirected to OneDrive, say).
@@ -37,7 +39,7 @@ pub fn default_tree(machine: &Machine) -> Item {
         vec![
             group("passwords", "Passwords", Some("key"), Vec::new()),
             group("websites", "Websites", Some("globe"), websites()),
-            group("apps", "Apps", Some("apps"), Vec::new()),
+            group("apps", "Apps", Some("apps"), apps(&machine.apps)),
             group("snippets", "Snippets", Some("clipboard"), snippets()),
             group("system", "System", Some("sliders"), system(machine.system_actions)),
             group("files", "Files", Some("folder"), files(machine)),
@@ -70,6 +72,23 @@ fn websites() -> Vec<Item> {
         )
     })
     .collect()
+}
+
+fn apps(apps: &[DefaultApp]) -> Vec<Item> {
+    apps.iter()
+        .map(|app| {
+            item(
+                &format!("apps/{}", app.slug),
+                &app.label,
+                None,
+                ItemKind::App {
+                    path: app.path.clone(),
+                    args: Vec::new(),
+                    cwd: None,
+                },
+            )
+        })
+        .collect()
 }
 
 fn snippets() -> Vec<Item> {
@@ -184,6 +203,11 @@ mod tests {
     fn machine() -> Machine<'static> {
         Machine {
             system_actions: &SystemAction::ALL,
+            apps: vec![DefaultApp {
+                slug: "editor",
+                label: "Text editor".into(),
+                path: "/usr/share/applications/editor.desktop".into(),
+            }],
             home: Some(PathBuf::from("/home/ada")),
             documents: Some(PathBuf::from("/home/ada/Documents")),
             downloads: Some(PathBuf::from("/data/downloads")),
@@ -248,6 +272,21 @@ mod tests {
         });
         assert!(tree.find("system/media").is_none());
         assert!(tree.find("system/power").is_some());
+    }
+
+    #[test]
+    fn apps_come_from_the_platform() {
+        let tree = default_tree(&machine());
+        let editor = tree.find("apps/editor").expect("the platform's app is there");
+        assert_eq!(editor.label, "Text editor");
+        assert_eq!(
+            editor.kind,
+            ItemKind::App {
+                path: "/usr/share/applications/editor.desktop".into(),
+                args: Vec::new(),
+                cwd: None,
+            }
+        );
     }
 
     #[test]
