@@ -12,6 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use super::shell::{expand_env, join_args, open};
 use super::{apps, icons};
 use crate::core::model::Shell;
+use crate::platform::script_failure::script_failure;
 use crate::platform::{AppLaunch, DefaultApp, Icon, InstalledApp, Launcher, ScriptRun, ScriptSource};
 
 pub struct WindowsLauncher;
@@ -48,12 +49,14 @@ impl Launcher for WindowsLauncher {
             .creation_flags(CREATE_NO_WINDOW.0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         if let Some(cwd) = &cwd {
             command.current_dir(cwd);
         }
-        // Windows needs no waiting on the child: it isn't kept around after exit.
-        command.spawn().with_context(|| format!("{program} didn't start"))?;
+        let output = command.output().with_context(|| format!("{program} didn't start"))?;
+        if !output.status.success() {
+            bail!(script_failure(&output.stderr, output.status.code()));
+        }
         Ok(())
     }
 
@@ -87,7 +90,9 @@ fn command_line(script: &ScriptRun) -> anyhow::Result<(&'static str, String)> {
     match script.shell {
         Shell::Powershell | Shell::Pwsh => {
             let program = if script.shell == Shell::Powershell { "powershell.exe" } else { "pwsh.exe" };
-            let mut args = vec!["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass"];
+            // The user's execution policy applies: a script file it blocks
+            // doesn't run.
+            let mut args = vec!["-NoLogo", "-NoProfile"];
             if script.show_window {
                 args.push("-NoExit");
             }
@@ -147,7 +152,7 @@ mod tests {
         let (program, params) = command_line(&script(Shell::Powershell, ScriptSource::Command("dir"), false))
             .expect("runs on Windows");
         assert_eq!(program, "powershell.exe");
-        assert_eq!(params, "-NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand ZABpAHIA");
+        assert_eq!(params, "-NoLogo -NoProfile -EncodedCommand ZABpAHIA");
     }
 
     #[test]
@@ -158,7 +163,7 @@ mod tests {
         assert_eq!(program, "pwsh.exe");
         assert_eq!(
             params,
-            "-NoLogo -NoProfile -ExecutionPolicy Bypass -NoExit -File \"C:\\My Scripts\\a.ps1\""
+            "-NoLogo -NoProfile -NoExit -File \"C:\\My Scripts\\a.ps1\""
         );
     }
 

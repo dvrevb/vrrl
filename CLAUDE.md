@@ -74,7 +74,9 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
   - Losing focus hides the wheel without restoring focus.
   - Rust emits `wheel://close` so the frontend clears its state.
 - **Running an item** (`execute`): hide the wheel and restore focus first, then `actions::run_in_background` runs it on its own thread through `core::executor::Runner` (`~` expansion, script folders, the snippet paste flow with `core::clipboard::Mark` deciding whether to put the old text back). Failures, and "copied, press Ctrl+V" where pasting isn't possible, become notifications via `Notifier`, since the wheel is gone by then.
-- Restart, Shut down and Empty trash need a second click in the wheel (`intent.ts` `armed`); Rust doesn't check this.
+- Sleep, Restart, Shut down and Empty trash need a second click in the wheel (`intent.ts` `armed`); Rust doesn't check this. On Windows, Empty trash also shows Windows' own question; answering No isn't reported as a failure.
+- PowerShell scripts run under the user's execution policy (no `-ExecutionPolicy Bypass`): a `.ps1` file the policy blocks doesn't run. Commands (`-EncodedCommand`) aren't script files and aren't blocked.
+- A hidden script is waited for (it's on the action's own thread); if it exits with an error, `platform/script_failure.rs` turns the first line of its error output (plain, or Windows PowerShell's CLIXML) into the notification. A script in a window is left to the user.
 - App icons: `app_icon(path)` returns a `data:` URL (cached in `actions::IconCache` for the process's life). The frontend's `src/shared/appIcons.svelte.ts` keeps them reactive; the wheel preloads its tree's icons.
 - The `settings` window is created on demand and destroyed on close. On macOS, `Overlay::settings_opened` / `settings_closed` switch the activation policy (Regular while Settings is open).
 

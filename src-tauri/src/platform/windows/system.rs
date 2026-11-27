@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 
-use ::windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, LUID, WPARAM};
+use ::windows::Win32::Foundation::{CloseHandle, E_ABORT, ERROR_CANCELLED, HANDLE, LPARAM, LUID, WPARAM};
 use ::windows::Win32::Security::{
     AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME,
     TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
@@ -18,11 +18,9 @@ use ::windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
-use ::windows::Win32::UI::Shell::{
-    IShellDispatch4, SHERB_NOCONFIRMATION, SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW, Shell,
-};
+use ::windows::Win32::UI::Shell::{IShellDispatch4, SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW, Shell};
 use ::windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
-use ::windows::core::{PCWSTR, w};
+use ::windows::core::{HRESULT, PCWSTR, w};
 use anyhow::bail;
 
 use super::com::Com;
@@ -103,7 +101,9 @@ fn show_desktop() -> anyhow::Result<()> {
     }
 }
 
-/// Empty it without Windows' own question: the wheel asked already.
+/// Empty it after Windows' own question ("Are you sure…?", with the number
+/// of items), on top of the wheel's second click: nothing brings the files
+/// back afterwards.
 fn empty_recycle_bin() -> anyhow::Result<()> {
     let _com = Com::init();
     let mut info = SHQUERYRBINFO {
@@ -117,8 +117,18 @@ fn empty_recycle_bin() -> anyhow::Result<()> {
             // Windows reports an error for an empty bin; there's nothing to do.
             return Ok(());
         }
-        SHEmptyRecycleBinW(None, PCWSTR::null(), SHERB_NOCONFIRMATION).map_err(os_error)
+        match SHEmptyRecycleBinW(None, PCWSTR::null(), 0) {
+            Err(e) if cancelled(e.code()) => Ok(()),
+            result => result.map_err(os_error),
+        }
     }
+}
+
+/// Answering No to Windows' question is a choice, not a failure.
+fn cancelled(code: HRESULT) -> bool {
+    /// `COPYENGINE_E_USER_CANCELLED`, from the shell's file operations.
+    const USER_CANCELLED: HRESULT = HRESULT(0x8027_0000_u32 as i32);
+    code == E_ABORT || code == USER_CANCELLED || code == HRESULT::from_win32(ERROR_CANCELLED.0)
 }
 
 /// Switch apps and Windows itself between light and dark, as Settings →
@@ -165,4 +175,24 @@ fn toggle_dark_mode() -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use ::windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_FILE_NOT_FOUND};
+
+    use super::*;
+
+    #[test]
+    fn saying_no_to_emptying_the_bin_is_not_a_failure() {
+        assert!(cancelled(E_ABORT));
+        assert!(cancelled(HRESULT::from_win32(ERROR_CANCELLED.0)));
+        assert!(cancelled(HRESULT(0x8027_0000_u32 as i32)));
+    }
+
+    #[test]
+    fn real_failures_still_count() {
+        assert!(!cancelled(E_ACCESSDENIED));
+        assert!(!cancelled(HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0)));
+    }
 }

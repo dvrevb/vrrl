@@ -13,6 +13,7 @@
 //! checks. `file_storage` is shared by every OS too, with the few lines that
 //! differ (file permissions, syncing a directory) behind `cfg` inside it.
 //! `unix` holds what Linux and macOS share for starting programs and scripts.
+//! `script_failure` turns a hidden script's error output into a message.
 
 use serde::Serialize;
 use std::io;
@@ -27,6 +28,7 @@ use crate::core::model::{Shell, SystemAction};
 mod common;
 mod file_storage;
 mod native_hotkey;
+mod script_failure;
 
 #[cfg(test)]
 pub mod fake;
@@ -231,7 +233,10 @@ pub trait Launcher: Send + Sync {
 
     fn launch_app(&self, app: &AppLaunch) -> anyhow::Result<()>;
 
-    /// Start a script without waiting for it to finish.
+    /// Run a script. One in a window is started and left to the user, who
+    /// sees what it prints. A hidden one is waited for: if it fails, the
+    /// first line of its error output is the error, since nobody would
+    /// otherwise see it. The caller is a background thread.
     fn run_script(&self, script: &ScriptRun) -> anyhow::Result<()>;
 
     /// The apps the system lists for the user, for Settings' app picker.

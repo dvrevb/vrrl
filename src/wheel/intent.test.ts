@@ -513,10 +513,15 @@ describe("confirming", () => {
   const openPower = () => openWheel(power, center, viewport);
   const at = (s: Intent, slot: number, distance = 100) => toward(center, slot, s.levels[0]!.chambers, distance);
 
-  it("asks only for actions that are hard to undo", () => {
+  it("asks for sleep, restart, shutdown and emptying the trash only", () => {
+    const action = (act: "sleep" | "restart" | "emptyTrash" | "mute") =>
+      needsConfirmation({ type: "system", id: act, label: act, action: act });
     expect(needsConfirmation(power.children[0]!)).toBe(true);
+    expect(action("sleep")).toBe(true);
+    expect(action("restart")).toBe(true);
+    expect(action("emptyTrash")).toBe(true);
     expect(needsConfirmation(power.children[1]!)).toBe(false);
-    expect(needsConfirmation({ type: "system", id: "t", label: "t", action: "emptyTrash" })).toBe(true);
+    expect(action("mute")).toBe(false);
     expect(needsConfirmation(leaf("x"))).toBe(false);
   });
 

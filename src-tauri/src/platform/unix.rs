@@ -7,6 +7,7 @@ use anyhow::{Context, bail};
 
 use crate::core::model::Shell;
 use crate::platform::ScriptSource;
+use crate::platform::script_failure::script_failure;
 
 /// Start `command` without waiting for it, in a process group of its own so
 /// it outlives vrrl. A thread waits for it to exit, so it doesn't linger as
@@ -41,6 +42,23 @@ pub fn run_to_end(command: &mut Command) -> anyhow::Result<String> {
         bail!("{message}");
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// Run a hidden script to its end, in a process group of its own. If it
+/// fails, the first line of its error output is the error.
+pub fn run_hidden_script(command: &mut Command) -> anyhow::Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let output = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .output()
+        .with_context(|| format!("{program} didn't start"))?;
+    if !output.status.success() {
+        bail!(script_failure(&output.stderr, output.status.code()));
+    }
+    Ok(())
 }
 
 /// The program and arguments that run a script in `shell`.

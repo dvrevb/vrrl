@@ -6,7 +6,7 @@ use std::process::Command;
 use anyhow::bail;
 
 use super::{icons, xdg};
-use crate::platform::unix::{kept_open, shell_argv, spawn_detached};
+use crate::platform::unix::{kept_open, run_hidden_script, shell_argv, spawn_detached};
 use crate::platform::{AppLaunch, DefaultApp, Icon, InstalledApp, Launcher, ScriptRun};
 
 /// Terminals and how each takes the command to run, after `$TERMINAL`.
@@ -55,7 +55,11 @@ impl Launcher for LinuxLauncher {
         if let Some(cwd) = script.cwd {
             command.current_dir(cwd);
         }
-        spawn_detached(&mut command)
+        if script.show_window {
+            spawn_detached(&mut command)
+        } else {
+            run_hidden_script(&mut command)
+        }
     }
 
     fn installed_apps(&self) -> anyhow::Result<Vec<InstalledApp>> {

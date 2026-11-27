@@ -36,8 +36,11 @@ export const SCROLL_STEP = 50;
 /** Pointer moves shorter than this don't take over from the keyboard. */
 const POINTER_SLOP = 2;
 
-/** System actions that are hard to undo: the wheel asks for a second click. */
-const CONFIRMED_ACTIONS = new Set(["restart", "shutdown", "emptyTrash"]);
+/**
+ * System actions that end your session or can't be undone, or that a
+ * stray click shouldn't set off (sleep): the wheel asks for a second click.
+ */
+const CONFIRMED_ACTIONS = new Set(["sleep", "restart", "shutdown", "emptyTrash"]);
 
 /** Whether running `item` takes a second click (or key press) to confirm. */
 export function needsConfirmation(item: Item): boolean {

@@ -73,13 +73,13 @@ These revise the first draft in the plan:
   rim still frames it. Full-colour icons read faster than any glyph, which
   is what "icons first" asks for. A picked glyph still wins. Rust renders
   icons at 96 px, sharp at 200% scaling.
-- **Confirming.** Restart, Shut down and Empty trash run on the second
-  click (or key press) on the same chamber; aiming anywhere else forgets the
-  first. The hub asks "Shut down?" over "Click again" (or "Press again"). The
-  longer "Click again to confirm" overflowed a sub-wheel's hub, and the
-  question already says what's being confirmed. The wheel asks on every
-  system, Windows included, rather than leaving Empty trash to Windows' own
-  prompt.
+- **Confirming.** Sleep, Restart, Shut down and Empty trash run on the
+  second click (or key press) on the same chamber; aiming anywhere else
+  forgets the first. The hub asks "Shut down?" over "Click again" (or "Press
+  again"). The longer "Click again to confirm" overflowed a sub-wheel's hub,
+  and the question already says what's being confirmed. The wheel asks on
+  every system. On Windows, Empty trash then also shows Windows' own
+  question, with the number of items: it's the one action nothing undoes.
 
 ## Motion
 
@@ -110,5 +110,5 @@ The logic lives in `src/wheel/intent.ts` and is unit-tested.
 - Keyboard: 1–9 picks a chamber, arrows move between chambers (turning a
   paged cylinder past either end), Enter or Space runs or opens, Backspace
   goes up a level, Esc closes.
-- Restart, Shut down and Empty trash wait for a second click or key press
-  on the same chamber (`needsConfirmation`).
+- Sleep, Restart, Shut down and Empty trash wait for a second click or key
+  press on the same chamber (`needsConfirmation`).

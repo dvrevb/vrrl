@@ -7,7 +7,7 @@ use std::process::Command;
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
 use objc2_foundation::{NSDictionary, NSSize, NSString};
 
-use crate::platform::unix::{run_to_end, sh_quote, shell_argv, spawn_detached};
+use crate::platform::unix::{run_hidden_script, run_to_end, sh_quote, shell_argv, spawn_detached};
 use crate::platform::{AppLaunch, DefaultApp, Icon, InstalledApp, Launcher, ScriptRun};
 
 /// Where apps live, as Finder's Applications and Utilities show them.
@@ -59,7 +59,7 @@ impl Launcher for MacLauncher {
             if let Some(cwd) = script.cwd {
                 command.current_dir(cwd);
             }
-            return spawn_detached(&mut command);
+            return run_hidden_script(&mut command);
         }
         // Terminal keeps the window open once the script ends.
         let mut line = String::new();
