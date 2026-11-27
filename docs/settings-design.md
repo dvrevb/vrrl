@@ -1,0 +1,97 @@
+# Settings design
+
+The design tokens and decisions behind the Settings window (milestone 3).
+Polish (milestone 7) builds on these. The process is the `frontend-design`
+skill's: plan, review against the brief, build, critique from screenshots.
+The wheel's own design is in `wheel-design.md`.
+
+## Brief
+
+Opened now and then, to arrange the wheel. Its job is to make obvious which
+chamber each item lands in, since that's what muscle memory learns, and to
+make edits safe to try. The cylinder preview is the one bold thing; the rest
+is quiet steel grey, with no gun styling.
+
+## Tokens
+
+Defined in `src/settings/settings.css`. The page follows the system's light
+or dark theme.
+
+| Token | Light | Dark | Role |
+|---|---|---|---|
+| Ground | `#E6E9EC` | `#11171E` | window, tab bar, save bar |
+| Pane | `#F4F5F7` | `#18202A` | editing area |
+| Sidebar | `#E0E4E8` | `#141B23` | tree |
+| Ink | `#1B2531` | `#E2E6EA` | text, current tab, checkboxes |
+| Muted ink | `#556170` | `#9AA5B1` | labels, notes, chamber numbers (≥4.7:1 on every surface) |
+| Field rule | `#7F8B97` | `#5A6877` | input borders (≥3:1 against the field) |
+| Brass | `#C29A48` | same | the Save button and the selected row's bar, nothing else |
+| Selected | `#EADCB9` | `#3A311F` | selected row |
+| Focus | `#7D5F26` | `#E4CB8A` | keyboard focus ring (dark brass in light, straw in dark) |
+| Oxide | `#A3391F` | `#EF9C84` | problems and Delete: rusted steel, not alarm red |
+
+Type: Encode Sans, as on the wheel. Body 14/20. Item names in the form are
+24/30 at weight 600 and width 108%, the one typographic flourish. Tree rows
+are set slightly condensed (94%) so long names fit; chamber numbers use
+tabular figures.
+
+## Layout
+
+```
+┌ Wheel  General ──────────────────────────────────────────────────────┐
+│ Wheel            │                         GitHub                    │
+│  1 › Passwords   │      ( cylinder at     Website in chamber 1 of   │
+│  2 ⌄ Websites    │        the wheel's     Websites                  │
+│     1 GitHub  ▌  │        real size,      Name       [GitHub      ] │
+│     2 Stack Ov…  │        chamber lit )   Web address[https://…   ] │
+│  3 › Apps        │                         Icon · Shows on · Move   │
+│ [+ Add item]     │                                                  │
+├──────────────────┴──────────────────────────────────────────────────┤
+│ Unsaved changes                     [Discard changes] [Save changes] │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+Left-aligned throughout. Fields put their label in a fixed column on the
+left and the control on the right, the same on both tabs.
+
+## Decisions (milestone 3 review)
+
+The plan's first draft was reviewed against what a generic settings window
+would be (sidebar nav with icons, content in rounded cards with shadows, iOS
+toggles, a blue accent). What changed and why:
+
+1. **Two text tabs, no sidebar nav.** There are two sections until the vault
+   arrives; a sidebar would be furniture.
+2. **Tree rows carry their chamber number.** It's where the item sits on the
+   wheel, clockwise from the top, and the number key that picks it there.
+   Items meant for other systems take no chamber, so they show no number and
+   say "Not on Windows" instead. Numbers here encode the real order; they're
+   not decoration.
+3. **The preview is the wheel's own `Cylinder`, at real size** (sub-wheels at
+   75%), with only this system's items. Selecting an item lights its chamber
+   and names it in the hub; pointing at a chamber names its item; clicking
+   selects it. Switching groups replays the spin-in, which is the one motion
+   on the page and answers the user's action.
+4. **Explicit save.** Edits go to a draft; Save changes (Ctrl+S) checks and
+   applies it; Discard changes is the undo. Dragging a row by mistake costs
+   nothing. Closing with unsaved changes asks first.
+5. **Brass is rationed** to the Save button and the selected row's bar.
+   Checkboxes and radios use ink, the icon swatch is plain.
+6. **Problems appear when they're useful:** under a field after you leave it,
+   on every field after a save attempt, and as a dot on the tree row. A fresh
+   item doesn't open covered in red.
+7. **No fieldsets for grouped choices.** A rendered `<legend>` doesn't join the
+   label column's grid, so radio and checkbox groups are `role="group"`
+   divs labelled by their column label.
+
+## Critique notes (screenshots, milestone 3)
+
+- The window's rows were a grid sized for the problem banner; without the
+  banner the save bar floated mid-window. It's a flex column now.
+- The preview first reserved the cylinder's whole shadow, which squeezed the
+  form until Delete wrapped. The box now fits the body, and the shadow spills.
+- "Shows on" wrapped as two plus one; the three systems are stacked now.
+- The halo reads as a soft grey ring on the light pane. That is how the wheel
+  looks on a light wallpaper, so it stays.
+- Still to check in the real app: dragging rows, dropping files, the
+  shortcut recorder, 150–200% display scaling.
