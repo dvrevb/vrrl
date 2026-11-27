@@ -2,5 +2,7 @@
 //! OS-specific behaviour goes through the traits in `crate::platform`.
 
 pub mod cli;
+pub mod defaults;
 pub mod geometry;
+pub mod model;
 pub mod triggers;

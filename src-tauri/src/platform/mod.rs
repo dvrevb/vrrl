@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::core::geometry::{MonitorArea, Point};
+pub use crate::core::model::Os;
 
 mod common;
 mod native_hotkey;
@@ -31,17 +32,8 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-// Each OS build constructs only its own variants of `Os`, `Session` and
+// Each OS build constructs only its own variants of `Session` and
 // `HotkeyMode`, so the others look unused there.
-#[allow(dead_code, reason = "variants are constructed by other OS modules")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Os {
-    Windows,
-    Macos,
-    Linux,
-}
-
 #[allow(dead_code, reason = "variants are constructed by other OS modules")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

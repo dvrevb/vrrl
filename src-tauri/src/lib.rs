@@ -5,9 +5,12 @@ mod settings_window;
 mod tray;
 mod wheel;
 
+use std::sync::RwLock;
+
 use tauri::{AppHandle, Manager, RunEvent};
 
 use crate::core::cli::{self, CliAction};
+use crate::core::defaults;
 use crate::core::triggers::TriggerState;
 use crate::platform::{HotkeyMode, Platform};
 
@@ -38,9 +41,13 @@ pub fn run() {
         .manage(platform)
         .manage(wheel::WheelState::default())
         .manage(TriggerState::default())
+        .manage(commands::TreeState(RwLock::new(defaults::default_tree())))
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
-            commands::hide_wheel
+            commands::get_tree,
+            commands::execute,
+            commands::hide_wheel,
+            commands::open_settings
         ])
         .setup(|app| {
             let handle = app.handle().clone();

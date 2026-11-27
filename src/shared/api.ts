@@ -6,8 +6,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { PlatformInfo, WheelOpen } from "./types";
-import { fixturePlatformInfo } from "./fixtures";
+import type { GroupItem, PlatformInfo, WheelOpen } from "./types";
+import { fixturePlatformInfo, fixtureTree } from "./fixtures";
 
 export const inTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -17,10 +17,34 @@ export async function getPlatformInfo(): Promise<PlatformInfo> {
   return invoke<PlatformInfo>("get_platform_info");
 }
 
+/** The wheel's item tree. The root is always a group. */
+export async function getTree(): Promise<GroupItem> {
+  if (!inTauri) return fixtureTree;
+  return invoke<GroupItem>("get_tree");
+}
+
+/** Run an item. Rust closes the wheel afterwards. */
+export async function execute(id: string): Promise<void> {
+  if (!inTauri) {
+    console.info(`[preview] execute ${id}`);
+    return;
+  }
+  await invoke("execute", { id });
+}
+
 /** Hide the wheel. `restoreFocus` hands focus back to the app that had it. */
 export async function hideWheel(restoreFocus: boolean): Promise<void> {
   if (!inTauri) return;
   await invoke("hide_wheel", { restoreFocus });
+}
+
+/** Close the wheel and open Settings. */
+export async function openSettings(): Promise<void> {
+  if (!inTauri) {
+    console.info("[preview] open settings");
+    return;
+  }
+  await invoke("open_settings");
 }
 
 /** Subscribe to the wheel opening. Returns an unsubscribe function. */

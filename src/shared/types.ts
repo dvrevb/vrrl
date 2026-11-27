@@ -1,7 +1,58 @@
 // Shapes shared with Rust. Field names match the serde (camelCase) output
-// of `src-tauri/src/platform/mod.rs`.
+// of `src-tauri/src/platform/mod.rs` and `src-tauri/src/core/model.rs`.
 
 export type Os = "windows" | "macos" | "linux";
+
+interface ItemBase {
+  id: string;
+  label: string;
+  /** A built-in glyph name (see `src/wheel/icons.ts`). */
+  icon?: string;
+  /** The systems this item appears on. Missing or empty means all. */
+  platforms?: Os[];
+}
+
+export type Shell = "powershell" | "pwsh" | "cmd" | "sh" | "bash" | "zsh";
+
+export type SystemAction =
+  | "lock"
+  | "sleep"
+  | "restart"
+  | "shutdown"
+  | "playPause"
+  | "nextTrack"
+  | "previousTrack"
+  | "mute"
+  | "volumeUp"
+  | "volumeDown"
+  | "screenshot"
+  | "showDesktop"
+  | "taskManager"
+  | "emptyTrash"
+  | "toggleDarkMode";
+
+export interface GroupItem extends ItemBase {
+  type: "group";
+  children: Item[];
+}
+
+export type Item =
+  | GroupItem
+  | (ItemBase & { type: "website"; url: string; browser?: string })
+  | (ItemBase & { type: "app"; path: string; args?: string[]; cwd?: string })
+  | (ItemBase & { type: "path"; path: string })
+  | (ItemBase & {
+      type: "script";
+      shell: Shell;
+      command?: string;
+      file?: string;
+      showWindow: boolean;
+    })
+  | (ItemBase & { type: "snippet"; text: string; mode: "paste" | "copy" })
+  | (ItemBase & { type: "system"; action: SystemAction })
+  | (ItemBase & { type: "password"; username?: string; secretRef: string });
+
+export type ItemType = Item["type"];
 export type Session = "x11" | "wayland";
 
 /** How the wheel's hotkey is bound on this platform. */

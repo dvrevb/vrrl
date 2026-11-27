@@ -1,49 +1,148 @@
 <script lang="ts">
-  // Milestone 1 placeholder: a plain cylinder drawn where the wheel will open.
-  // The real cylinder, chambers and motion arrive in milestone 2.
+  // The wheel overlay: a chain of cylinders opened from the root at the
+  // cursor. The decisions live in intent.ts; this component feeds it input
+  // and carries out its effects.
   import { onMount } from "svelte";
-  import { hideWheel, onWheelClose, onWheelOpen } from "../shared/api";
-  import type { Point } from "../shared/types";
   import {
-    POINTER_WAIT_MS,
-    resolvePlacement,
-    type Placement,
-  } from "./placement";
+    execute,
+    getTree,
+    hideWheel,
+    inTauri,
+    onWheelClose,
+    onWheelOpen,
+    openSettings,
+  } from "../shared/api";
+  import type { GroupItem, Point } from "../shared/types";
+  import Cylinder from "./Cylinder.svelte";
+  import {
+    type Effect,
+    type Intent,
+    aimedItem,
+    click,
+    handlesKey,
+    key,
+    openWheel,
+    pointerMove,
+    scrollWheel,
+    tick,
+  } from "./intent";
+  import { POINTER_WAIT_MS, resolvePlacement } from "./placement";
+  import { readPreviewScript } from "./preview";
 
-  const RADIUS = 110;
-  const CHAMBERS = 8;
-
-  let placement = $state<Placement | null>(null);
+  let tree: GroupItem | null = null;
+  let intent = $state<Intent | null>(null);
   let pending: { cursor: Point | null; openedAt: number } | null = null;
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const announcement = $derived(intent ? (aimedItem(intent)?.label ?? "") : "");
+
+  function viewport() {
+    return { width: window.innerWidth, height: window.innerHeight };
+  }
+
+  /** Place the root once the cursor or the first pointer event says where. */
   function place(pointer: Point | null) {
-    if (!pending) return;
+    if (!pending || !tree) return;
     const result = resolvePlacement({
       cursor: pending.cursor,
       pointer,
       elapsedMs: performance.now() - pending.openedAt,
-      viewport: { width: window.innerWidth, height: window.innerHeight },
+      viewport: viewport(),
     });
     if (!result) return;
-    placement = result;
     pending = null;
     clearTimeout(waitTimer);
+    intent = openWheel(tree, result.point, viewport());
   }
 
   function reset() {
-    placement = null;
+    intent = null;
     pending = null;
     clearTimeout(waitTimer);
+    clearTimeout(hoverTimer);
   }
 
-  function close(restoreFocus: boolean) {
+  function apply(effects: Effect[]) {
+    for (const effect of effects) {
+      switch (effect.type) {
+        case "schedule":
+          clearTimeout(hoverTimer);
+          hoverTimer = setTimeout(() => {
+            if (intent) apply(tick(intent, performance.now()));
+          }, effect.delayMs);
+          break;
+        case "execute":
+          reset();
+          void execute(effect.id);
+          break;
+        case "close":
+          reset();
+          void hideWheel(true);
+          break;
+        case "openSettings":
+          reset();
+          void openSettings();
+          break;
+      }
+    }
+  }
+
+  function point(event: MouseEvent): Point {
+    return { x: event.clientX, y: event.clientY };
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (intent) apply(pointerMove(intent, point(event), performance.now()));
+    else place(point(event));
+  }
+
+  function onClick(event: MouseEvent) {
+    if (event.button !== 0) return;
+    if (intent) apply(click(intent, point(event), performance.now()));
+    else place(point(event));
+  }
+
+  function onWheel(event: WheelEvent) {
+    if (!intent) return;
+    // Lines and pages come from some mice; count them in pixels.
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? window.innerHeight
+      : 1;
+    apply(scrollWheel(intent, event.deltaY * unit, point(event), performance.now()));
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (!intent || !handlesKey(event.key)) return;
+    event.preventDefault();
+    apply(key(intent, event.key, performance.now()));
+  }
+
+  function opened(cursor: Point | null) {
     reset();
-    void hideWheel(restoreFocus);
+    pending = { cursor, openedAt: performance.now() };
+    place(null);
+    if (pending) waitTimer = setTimeout(() => place(null), POINTER_WAIT_MS);
   }
 
-  function onPointer(event: PointerEvent) {
-    place({ x: event.clientX, y: event.clientY });
+  /** Browser preview: replay `?at=…&moves=…&keys=…` (see preview.ts). */
+  function replayPreview() {
+    const script = readPreviewScript(window.location.search);
+    if (script.background) document.body.style.background = script.background;
+    opened(script.at);
+    if (!intent) place(script.at ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    let now = performance.now();
+    for (const move of script.moves) {
+      if (!intent) return;
+      pointerMove(intent, move, now);
+      now += 1000;
+      tick(intent, now);
+    }
+    for (const k of script.keys) {
+      if (!intent) return;
+      key(intent, k, now);
+    }
   }
 
   onMount(() => {
@@ -54,62 +153,48 @@
       else stops.push(stop);
     };
 
-    void onWheelOpen((event) => {
-      reset();
-      pending = { cursor: event.cursor, openedAt: performance.now() };
-      place(null);
-      if (pending) waitTimer = setTimeout(() => place(null), POINTER_WAIT_MS);
-    }).then(keep);
-    void onWheelClose(reset).then(keep);
+    void getTree().then((root) => {
+      if (disposed) return;
+      tree = root;
+      if (!inTauri) {
+        replayPreview();
+        return;
+      }
+      void onWheelOpen((event) => opened(event.cursor)).then(keep);
+      void onWheelClose(reset).then(keep);
+    });
 
     return () => {
       disposed = true;
       stops.forEach((stop) => stop());
-      clearTimeout(waitTimer);
+      reset();
     };
-  });
-
-  const chambers = Array.from({ length: CHAMBERS }, (_, i) => {
-    const angle = (i / CHAMBERS) * 2 * Math.PI - Math.PI / 2;
-    return { x: Math.cos(angle) * 68, y: Math.sin(angle) * 68 };
   });
 </script>
 
 <svelte:window
-  onkeydown={(e) => {
-    if (e.key === "Escape") close(true);
-  }}
-  onpointermove={onPointer}
-  onpointerover={onPointer}
+  onpointermove={onPointerMove}
+  onpointerover={onPointerMove}
+  onclick={onClick}
+  oncontextmenu={(e) => e.preventDefault()}
+  onwheel={onWheel}
+  onkeydown={onKeyDown}
 />
 
-<div
-  class="overlay"
-  role="presentation"
-  onpointerdown={(e) => {
-    if (e.target === e.currentTarget) close(true);
-  }}
->
-  {#if placement}
-    <svg
-      class="cylinder"
-      width={RADIUS * 2}
-      height={RADIUS * 2}
-      viewBox="{-RADIUS} {-RADIUS} {RADIUS * 2} {RADIUS * 2}"
-      style:left="{placement.point.x - RADIUS}px"
-      style:top="{placement.point.y - RADIUS}px"
-      aria-label="vrrl wheel"
-    >
-      <circle r={RADIUS - 4} class="body" />
-      {#each chambers as c, i (i)}
-        <circle cx={c.x} cy={c.y} r="22" class="bore" />
-      {/each}
-      <circle r="26" class="hub" />
-      {#if import.meta.env.DEV}
-        <text y="4" class="debug">{placement.source}</text>
-      {/if}
-    </svg>
+<div class="overlay">
+  {#if intent}
+    {#each intent.levels as level, depth (level.key)}
+      {@const aim = intent.aim}
+      <Cylinder
+        {level}
+        {depth}
+        aimedSlot={aim.depth === depth && aim.zone === "slot" ? aim.slot : null}
+        hubAimed={aim.depth === depth && aim.zone === "hub" && intent.pointer !== null}
+        openSlot={intent.levels[depth + 1]?.openedFrom ?? null}
+      />
+    {/each}
   {/if}
+  <div class="announcer" aria-live="polite">{announcement}</div>
 </div>
 
 <style>
@@ -119,6 +204,8 @@
     height: 100%;
     overflow: hidden;
     background: transparent;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   .overlay {
@@ -126,32 +213,12 @@
     inset: 0;
   }
 
-  .cylinder {
+  .announcer {
     position: absolute;
-    overflow: visible;
-  }
-
-  .body {
-    fill: #263445;
-    stroke: #5b7184;
-    stroke-width: 2;
-  }
-
-  .bore {
-    fill: #000;
-    stroke: #5b7184;
-    stroke-width: 1.5;
-  }
-
-  .hub {
-    fill: #263445;
-    stroke: #5b7184;
-    stroke-width: 1.5;
-  }
-
-  .debug {
-    fill: #e4cb8a;
-    font: 600 10px system-ui, sans-serif;
-    text-anchor: middle;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>
