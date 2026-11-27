@@ -2,13 +2,18 @@
   // The Vault tab: set the vault up, unlock and lock it, change its master
   // password, start over, and the two timers (saved with Save changes like
   // any setting). Vault actions take effect at once; they aren't drafts.
-  // Master passwords live only in the fields, never in component state.
+  // Master passwords live only in the fields, never in component state:
+  // a new one's strength is rated as it's typed, and only the rating kept.
   import { tick, untrack } from "svelte";
   import { vaultChangePassword, vaultCreate, vaultLock, vaultUnlock } from "../shared/api";
   import type { Settings, VaultStatus } from "../shared/types";
   import { GLYPHS } from "../wheel/icons";
+  import { loadEstimator, rateMasterPassword, type Strength } from "./strength";
   import { CLEAR_SECONDS, LOCK_MINUTES } from "./validate";
   import { masterPasswordProblem, messageOf, vaultSummary } from "./vault";
+
+  /** The forms that take a new master password. */
+  type NewPasswordForm = "create" | "change" | "replace";
 
   interface Props {
     status: VaultStatus;
@@ -30,15 +35,51 @@
   );
   let changing = $state(false);
   let startOver: HTMLDialogElement | undefined = $state();
+  /** How guessable the new master password typed so far is. */
+  let rating = $state<{ for: NewPasswordForm; strength: Strength } | null>(null);
+  /** Tells the latest rating from older ones still under way. */
+  let ratings = 0;
 
   // A new state starts the forms afresh.
   $effect(() => {
     void vaultState;
     untrack(() => {
       changing = false;
+      forgetRating();
       if (message?.tone === "error") message = null;
     });
   });
+
+  function warmEstimator() {
+    loadEstimator().catch(() => {});
+  }
+
+  async function rate(form: NewPasswordForm, event: Event) {
+    const password = (event.currentTarget as HTMLInputElement).value;
+    const run = ++ratings;
+    const strength = await rateMasterPassword(password);
+    if (run === ratings) rating = strength ? { for: form, strength } : null;
+  }
+
+  function forgetRating() {
+    ratings++;
+    rating = null;
+  }
+
+  /**
+   * Whether a new master password can be used. If not, say why under the
+   * form's button and put the cursor back in the field.
+   */
+  async function usable(action: NewPasswordForm, form: HTMLFormElement, password: string, repeat: string) {
+    forgetRating();
+    busy = action;
+    const wrong = masterPasswordProblem(password, repeat, await rateMasterPassword(password));
+    busy = null;
+    if (!wrong) return true;
+    message = { for: action, tone: "error", text: wrong };
+    (form.elements.namedItem("password") as HTMLInputElement).focus();
+    return false;
+  }
 
   /** The value of the field named `name` in `form`, and empty the field. */
   function take(form: HTMLFormElement, name: string): string {
@@ -67,17 +108,12 @@
     }
   }
 
-  function create(event: SubmitEvent) {
+  async function create(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const password = take(form, "password");
     const repeat = take(form, "repeat");
-    const wrong = masterPasswordProblem(password, repeat);
-    if (wrong) {
-      message = { for: "create", tone: "error", text: wrong };
-      (form.elements.namedItem("password") as HTMLInputElement).focus();
-      return;
-    }
+    if (!(await usable("create", form, password, repeat))) return;
     void run("create", async () => {
       await vaultCreate(password, false);
       return null;
@@ -99,18 +135,13 @@
     );
   }
 
-  function change(event: SubmitEvent) {
+  async function change(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const current = take(form, "current");
     const next = take(form, "password");
     const repeat = take(form, "repeat");
-    const wrong = masterPasswordProblem(next, repeat);
-    if (wrong) {
-      message = { for: "change", tone: "error", text: wrong };
-      (form.elements.namedItem("password") as HTMLInputElement).focus();
-      return;
-    }
+    if (!(await usable("change", form, next, repeat))) return;
     void run(
       "change",
       async () => {
@@ -122,17 +153,12 @@
     );
   }
 
-  function replace(event: SubmitEvent) {
+  async function replace(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const password = take(form, "password");
     const repeat = take(form, "repeat");
-    const wrong = masterPasswordProblem(password, repeat);
-    if (wrong) {
-      message = { for: "replace", tone: "error", text: wrong };
-      (form.elements.namedItem("password") as HTMLInputElement).focus();
-      return;
-    }
+    if (!(await usable("replace", form, password, repeat))) return;
     void run("replace", async () => {
       const kept = await vaultCreate(password, true);
       startOver?.close();
@@ -140,11 +166,24 @@
     });
   }
 
+  function cancelChange() {
+    changing = false;
+    forgetRating();
+  }
+
   function openStartOver() {
     if (message?.for === "replace") message = null;
+    forgetRating();
     startOver?.showModal();
   }
 </script>
+
+{#snippet strengthNote(form: NewPasswordForm, id: string)}
+  <!-- Always there, so screen readers hear it change. -->
+  <p class="note" class:problem={rating?.for === form && rating.strength.level === "tooWeak"} {id} aria-live="polite">
+    {rating?.for === form ? rating.strength.text : ""}
+  </p>
+{/snippet}
 
 {#snippet outcome(action: "create" | "unlock" | "change" | "replace", hint?: string)}
   {#if message?.for === action}
@@ -198,7 +237,18 @@
     <form class="fields" onsubmit={create} aria-label="Set up the vault">
       <div class="field">
         <label for="vault-new">Master password</label>
-        <input id="vault-new" name="password" type="password" autocomplete="new-password" />
+        <div>
+          <input
+            id="vault-new"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            aria-describedby="vault-new-strength"
+            onfocus={warmEstimator}
+            oninput={(event) => rate("create", event)}
+          />
+          {@render strengthNote("create", "vault-new-strength")}
+        </div>
       </div>
       <div class="field">
         <label for="vault-repeat">Repeat it</label>
@@ -212,7 +262,7 @@
           </button>
           {@render outcome(
             "create",
-            "Use at least 8 characters. vrrl can't recover a forgotten master password, so keep it somewhere safe.",
+            "At least 8 characters; a few random words make a strong one. vrrl can't recover a forgotten master password, so keep it somewhere safe.",
           )}
         </div>
       </div>
@@ -259,7 +309,18 @@
             </div>
             <div class="field">
               <label for="vault-next">New</label>
-              <input id="vault-next" name="password" type="password" autocomplete="new-password" />
+              <div>
+                <input
+                  id="vault-next"
+                  name="password"
+                  type="password"
+                  autocomplete="new-password"
+                  aria-describedby="vault-next-strength"
+                  onfocus={warmEstimator}
+                  oninput={(event) => rate("change", event)}
+                />
+                {@render strengthNote("change", "vault-next-strength")}
+              </div>
             </div>
             <div class="field">
               <label for="vault-next-repeat">Repeat it</label>
@@ -272,7 +333,7 @@
                   <button type="submit" class="button" disabled={busy !== null}>
                     {busy === "change" ? "Changing…" : "Change master password"}
                   </button>
-                  <button type="button" class="button quiet" onclick={() => (changing = false)}>Cancel</button>
+                  <button type="button" class="button quiet" onclick={cancelChange}>Cancel</button>
                 </div>
                 {@render outcome("change")}
               </div>
@@ -363,7 +424,18 @@
     <div class="fields dialog-fields">
       <div class="field">
         <label for="vault-replace">New master password</label>
-        <input id="vault-replace" name="password" type="password" autocomplete="new-password" />
+        <div>
+          <input
+            id="vault-replace"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            aria-describedby="vault-replace-strength"
+            onfocus={warmEstimator}
+            oninput={(event) => rate("replace", event)}
+          />
+          {@render strengthNote("replace", "vault-replace-strength")}
+        </div>
       </div>
       <div class="field">
         <label for="vault-replace-repeat">Repeat it</label>

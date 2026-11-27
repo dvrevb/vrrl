@@ -2,14 +2,19 @@
 // they're tested without a DOM.
 
 import type { VaultError, VaultStatus } from "../shared/types";
+import type { Strength } from "./strength";
 
 /** A master password shorter than this is refused. */
 export const MIN_MASTER_LENGTH = 8;
 
-/** Why a new master password can't be used, or null if it can. */
-export function masterPasswordProblem(password: string, repeat: string): string | null {
+/**
+ * Why a new master password can't be used, or null if it can. `strength`
+ * is how guessable it is (`rateMasterPassword`), null when unknown.
+ */
+export function masterPasswordProblem(password: string, repeat: string, strength: Strength | null): string | null {
   // Counted in characters as people see them, not UTF-16 units.
   if ([...password].length < MIN_MASTER_LENGTH) return `Use at least ${MIN_MASTER_LENGTH} characters.`;
+  if (strength?.level === "tooWeak") return strength.text;
   if (password !== repeat) return "The two passwords don't match.";
   return null;
 }

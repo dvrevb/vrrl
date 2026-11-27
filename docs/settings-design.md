@@ -147,3 +147,16 @@ toggles, a blue accent). What changed and why:
   Discard drops it. Locked, the field becomes the master-password field
   with Unlock; with no vault, a button to the Vault tab.
 - Brass stays rationed: Create vault and Unlock are plain buttons.
+- **Master-password strength.** The generic answer is a strength bar
+  turning red, amber, green. It was set aside, like the green "Unlocked"
+  pill: a bar says "how full", but here the useful news is a verdict and
+  a reason. So it's one line of the note style under the new-password
+  field, written as you type: "Too easy to guess. This is a commonly used
+  password. Add more words that are less common." in oxide, since Create
+  vault will refuse it; "Weak. Someone with a copy of the vault file could
+  guess it." with the reason, "Fair. Another word or two would make it
+  strong." and "Strong." in muted ink. The line is always in the DOM
+  (empty until something's typed) and `aria-live="polite"`, so screen
+  readers hear it change. Screenshots: light with `password123`, dark
+  with a three-word passphrase, and the fair line; the note fits the
+  field's column without crowding Repeat it.

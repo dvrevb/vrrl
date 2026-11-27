@@ -1168,6 +1168,38 @@ refuses one shorter than 8 characters, counted as characters, not UTF-16
 units. It says plainly that a forgotten master password can't be
 recovered. Creating also unlocks.
 
+**How guessable it is.** Wherever a new master password is typed
+(setting up, changing it, starting a new vault), a line under the field
+rates it as you type. The estimator is
+[zxcvbn-ts](https://github.com/zxcvbn-ts/zxcvbn), a TypeScript port of
+Dropbox's zxcvbn. It estimates how many guesses an attacker would need,
+knowing common passwords, English words and names, keyboard patterns,
+dates, repeats, sequences and l33t swaps, plus near misses of common
+passwords and the word "vrrl". Its score is read for a stolen `vault.bin`,
+where every guess costs a full Argon2id run (zxcvbn's "offline, slow hash"
+case):
+
+| zxcvbn score | Estimated guesses | Settings says | Allowed? |
+|---|---|---|---|
+| 0–1 | under about 10⁶ | "Too easy to guess." with zxcvbn's reason and a hint, in oxide | No |
+| 2 | under about 10⁸ | "Weak. Someone with a copy of the vault file could guess it." with the reason | Yes, warned |
+| 3 | under about 10¹⁰ | "Fair. Another word or two would make it strong." | Yes |
+| 4 | more | "Strong." | Yes |
+
+- **NIST's advice** (SP 800-63B) is to refuse common and easily guessed
+  passwords rather than demand symbols and digits, and that's what the
+  refusal does. `password123`, `qwertyuiop` and `passw0rd1!` are refused;
+  a few uncommon random words are rated strong.
+- **Only the rating is kept.** The password stays in the field; the line
+  under it never quotes it.
+- **The dictionaries load on demand.** They're about 1.7 MB of JavaScript,
+  so they load when a new-master-password field first gets focus, not
+  with the page.
+- **Settings checks, Rust doesn't.** The length and strength rules protect
+  you from yourself, so they live in Settings only, as the 8-character
+  rule always did. If the estimator ever failed to load, only the length
+  rule would apply.
+
 **Typing a password for an item.**
 
 ```mermaid
@@ -1300,8 +1332,10 @@ the same machine. Nothing goes over the network.
   is unlocked, the wheel copies passwords without asking again. That's the
   point of unlocking; a shorter **Lock after** time narrows the window.
 - **A weak master password.** Argon2id makes each guess expensive, not
-  impossible. Eight characters is the floor Settings enforces, not a
-  recommendation.
+  impossible. Settings refuses the most guessable ones and warns about
+  weak ones, but a "weak" password is still allowed. An estimate is only
+  an estimate: a password that means something to you, such as a name or
+  date from your own life, can be easier to guess than zxcvbn thinks.
 - **A forgotten master password.** Nothing can recover the passwords, by
   design. **Start a new vault** keeps the old file in case you remember it.
 - **Software that ignores the clipboard markers**, and a crash while a
@@ -1332,6 +1366,11 @@ the same machine. Nothing goes over the network.
 All four are from the RustCrypto and rust-random projects, are pure Rust,
 and are used through their documented APIs only. vrrl has no
 cryptography of its own beyond assembling the file.
+
+Settings rates new master passwords with
+[`@zxcvbn-ts/core`](https://www.npmjs.com/package/@zxcvbn-ts/core) 4.3
+and its `language-common` and `language-en` dictionaries (MIT). It has no
+part in the cryptography.
 
 ### How it's tested
 
@@ -1390,7 +1429,8 @@ Three tabs:
     programs and shortcuts become apps, runnable script files become
     scripts, anything else a file or folder.
 - **Vault.**
-  - Set the vault up (the master password twice, at least 8 characters).
+  - Set the vault up (the master password twice, at least 8 characters,
+    rated for how guessable it is as you type).
   - Unlock it, lock it now, change the master password, or start a new
     vault.
   - The two timers, and where the file is.
@@ -1501,7 +1541,7 @@ the vault:
 | `wheel/icons.ts` | Glyphs, and which one an item gets |
 | `settings/Settings.svelte` | The draft, the typed passwords and the save flow |
 | `settings/TreeEditor.svelte`, `ItemForm.svelte`, `AppPicker.svelte`, `IconPicker.svelte`, `Preview.svelte` | The Wheel tab |
-| `settings/VaultPanel.svelte`, `vault.ts` | The Vault tab and its rules |
+| `settings/VaultPanel.svelte`, `vault.ts`, `strength.ts` | The Vault tab, its rules, and the master-password strength rating |
 | `settings/GeneralPanel.svelte`, `hotkey.ts` | The General tab and shortcut recording |
 | `settings/tree.ts`, `validate.ts` | Tree edits and validation, both pure and tested |
 
@@ -1513,7 +1553,7 @@ state to look at or screenshot.
 | Page | Parameters |
 |---|---|
 | Wheel `/` | `at=640,400` (open position), `moves=553,450;400,478` (pointer moves, each followed by enough time for sub-wheels), `keys=1,1` (keys pressed), `bg=%23e8e8e8` (background), `vault=missing\|locked\|unlocked\|unreadable` |
-| Settings `/settings.html` | `tab=wheel\|vault\|general`, `select=<item id>`, `add=<type>`, `rename=<text>`, `attempt=1` (try to save), `problem=1` (pretend config.json was broken), `mode=portal\|external`, `pick=<search>` (open the app picker), `vault=…` |
+| Settings `/settings.html` | `tab=wheel\|vault\|general`, `select=<item id>`, `add=<type>`, `rename=<text>`, `attempt=1` (try to save), `problem=1` (pretend config.json was broken), `mode=portal\|external`, `pick=<search>` (open the app picker), `vault=…`, `master=<text>` (type a new master password, to see its rating) |
 
 Examples:
 - `/?at=640,460&keys=1,1` chooses the first password and shows the

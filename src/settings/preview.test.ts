@@ -13,13 +13,14 @@ describe("readSettingsPreview", () => {
       problem: false,
       mode: null,
       pick: null,
+      master: null,
     });
   });
 
   it("reads every parameter", () => {
     expect(
       readSettingsPreview(
-        "?tab=general&vault=missing&select=websites/github&add=password&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st",
+        "?tab=general&vault=missing&select=websites/github&add=password&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st&master=summer%202019",
       ),
     ).toEqual({
       tab: "general",
@@ -31,6 +32,7 @@ describe("readSettingsPreview", () => {
       problem: true,
       mode: "portal",
       pick: "st",
+      master: "summer 2019",
     });
   });
 

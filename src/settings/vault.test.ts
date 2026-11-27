@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VaultStatus } from "../shared/types";
+import type { Strength } from "./strength";
 import { masterPasswordProblem, messageOf, vaultSummary } from "./vault";
 
 const status = (state: VaultStatus["state"], problem: string | null = null): VaultStatus => ({
@@ -10,20 +11,38 @@ const status = (state: VaultStatus["state"], problem: string | null = null): Vau
 });
 
 describe("masterPasswordProblem", () => {
+  const strong: Strength = { level: "strong", text: "Strong." };
+  const tooWeak: Strength = { level: "tooWeak", text: "Too easy to guess. This is a commonly used password." };
+
   it("accepts eight characters typed twice", () => {
-    expect(masterPasswordProblem("correct horse", "correct horse")).toBeNull();
-    expect(masterPasswordProblem("12345678", "12345678")).toBeNull();
+    expect(masterPasswordProblem("correct horse", "correct horse", strong)).toBeNull();
+    expect(masterPasswordProblem("k7#Qm2vX", "k7#Qm2vX", strong)).toBeNull();
   });
 
   it("refuses a short one, counting characters rather than code units", () => {
-    expect(masterPasswordProblem("1234567", "1234567")).toBe("Use at least 8 characters.");
+    expect(masterPasswordProblem("1234567", "1234567", tooWeak)).toBe("Use at least 8 characters.");
     // Seven emoji are fourteen UTF-16 units.
     const seven = "🔑".repeat(7);
-    expect(masterPasswordProblem(seven, seven)).toBe("Use at least 8 characters.");
+    expect(masterPasswordProblem(seven, seven, strong)).toBe("Use at least 8 characters.");
+  });
+
+  it("refuses one that's too easy to guess, saying why", () => {
+    expect(masterPasswordProblem("password123", "password123", tooWeak)).toBe(tooWeak.text);
+    expect(masterPasswordProblem("password123", "password12", tooWeak)).toBe(tooWeak.text);
+  });
+
+  it("allows a weak or fair one, which the field only warns about", () => {
+    for (const level of ["weak", "fair"] as const) {
+      expect(masterPasswordProblem("summer2019!", "summer2019!", { level, text: "" })).toBeNull();
+    }
+  });
+
+  it("falls back to the length rule when the strength isn't known", () => {
+    expect(masterPasswordProblem("12345678", "12345678", null)).toBeNull();
   });
 
   it("refuses two that don't match", () => {
-    expect(masterPasswordProblem("correct horse", "correct hose")).toBe("The two passwords don't match.");
+    expect(masterPasswordProblem("correct horse", "correct hose", strong)).toBe("The two passwords don't match.");
   });
 });
 

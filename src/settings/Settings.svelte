@@ -329,6 +329,16 @@
     if (preview.add) add(preview.add);
     if (preview.rename !== null && located) located.item.label = preview.rename;
     if (preview.attempt) void save();
+    if (preview.master !== null) void typeNewMasterPassword(preview.master);
+  }
+
+  /** Browser preview only: type into the first new-master-password field. */
+  async function typeNewMasterPassword(text: string) {
+    await tick();
+    const field = document.querySelector<HTMLInputElement>('input[autocomplete="new-password"]');
+    if (!field) return;
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   onMount(() => {

@@ -13,6 +13,8 @@
 // - `mode=portal|external`: pretend the desktop binds the shortcut
 // - `pick=<search>`: open the app picker for the selected app item, with
 //   that search typed (`pick=` for none)
+// - `master=<text>`: type that into the Vault tab's new-master-password
+//   field, to see its strength rating (with `tab=vault&vault=missing`)
 
 import type { HotkeyMode, VaultState } from "../shared/types";
 import type { AddableType } from "./tree";
@@ -35,6 +37,8 @@ export interface SettingsPreview {
   mode: HotkeyMode | null;
   /** The app picker's search, or null to leave the picker closed. */
   pick: string | null;
+  /** Typed into the new-master-password field, or null to leave it empty. */
+  master: string | null;
 }
 
 const ADDABLE = new Set(["group", "website", "app", "path", "script", "snippet", "system", "password"]);
@@ -56,5 +60,6 @@ export function readSettingsPreview(search: string): SettingsPreview {
     problem: params.get("problem") === "1",
     mode: mode && MODES.has(mode) ? (mode as HotkeyMode) : null,
     pick: params.get("pick"),
+    master: params.get("master"),
   };
 }
