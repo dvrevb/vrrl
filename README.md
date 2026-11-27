@@ -943,6 +943,12 @@ flowchart TB
 - **Cheap checks first.** Everything before the key derivation costs
   nothing. A file that isn't a vault, is cut short or comes from a newer
   vrrl is turned away without running Argon2.
+- **66 bytes, not 1090.** 66 is the 50-byte header plus the 16-byte tag,
+  the smallest file that can be split into its parts. It isn't the
+  smallest vault vrrl writes (1090 bytes, see Padding above): vaults saved
+  before padding are smaller (an empty one is 80 bytes) and must still
+  open. Any other file under 1090 bytes fails the tag check like any other
+  changed file.
 - **Cost limits.** The cost read from the file is checked before it's used.
   A damaged or hostile file asking for 4 GiB of memory or a million passes
   is refused, rather than freezing or exhausting the computer.
