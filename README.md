@@ -870,8 +870,12 @@ flowchart LR
 - **No password check stored.** No password hash or "verifier" is kept. The
   only way to test a guess is to run Argon2id on it and try to decrypt,
   which is the full cost every time.
-- **The key** never touches the disk. It lives in a `Zeroizing<[u8; 32]>`,
-  which overwrites itself with zeros when dropped (on lock, on quit).
+- **The key** never touches the disk. It lives in a
+  `Box<Zeroizing<[u8; 32]>>`, which overwrites itself with zeros when
+  dropped (on lock, on quit). The box is made on the heap first and Argon2
+  writes the key straight into it, so passing the key around moves only a
+  pointer. Its bytes aren't copied, so no stale copy is left behind on the
+  stack.
 - **Debug builds.** Unoptimized, Argon2 takes seconds. `Cargo.toml` builds
   `argon2` and `blake2` with `opt-level = 3` in the dev profile. The tests
   use Argon2's smallest cost so they stay fast; the real cost is only in the
@@ -957,7 +961,7 @@ flowchart TB
 | State | In vrrl's memory |
 |---|---|
 | Missing, locked, unreadable | Nothing secret. Only the state, and why the file is unreadable when it is. |
-| Unlocked | The 32-byte key (`Zeroizing`), the file's sealed bytes (encrypted, as on disk), the list of refs that have a password (not secret: config.json has them too), when it was last used, and the unlock's number |
+| Unlocked | The 32-byte key (`Zeroizing`, on the heap), the file's sealed bytes (encrypted, as on disk), the list of refs that have a password (not secret: config.json has them too), when it was last used, and the unlock's number |
 | While copying or revealing one password | The decrypted JSON, for a moment, in `Zeroizing` buffers: it's parsed, the one password is cloned out, and everything else is wiped as it's dropped |
 | While saving | The same, while the changed passwords are merged in and sealed again |
 
@@ -973,6 +977,9 @@ drops the key, and the drop zeroes it.
   but it can't wipe the engine's copies.
 - **Parser copies.** The JSON parser may make short-lived copies while
   reading strings.
+- **Library internals.** Argon2 and AES keep their own working state while
+  they run (Argon2's intermediate hashes, AES's expanded round keys).
+  Where those crates zero it is up to them.
 - **Swap.** Memory isn't locked against swapping, so the OS could page it
   to disk under pressure.
 
@@ -1302,6 +1309,7 @@ the same machine. Nothing goes over the network.
 - **Memory hygiene beyond vrrl's reach:**
   - copies the webview's JavaScript engine makes of what you type or reveal
   - short-lived parser copies
+  - the crypto libraries' own working state while they run
   - memory the OS pages to disk (it isn't locked against swapping)
 - **What the file reveals.** Padding keeps a password's length out of the
   file's size, but the size still gives a rough idea of how much is stored

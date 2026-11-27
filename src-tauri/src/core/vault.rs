@@ -18,8 +18,9 @@
 //! file's size never tells how long a password is. JSON allows trailing
 //! spaces, so files saved before padding open the same way.
 //!
-//! While the vault is unlocked, only the key and the sealed bytes stay in
-//! memory. A password is decrypted when it's needed and wiped once used.
+//! While the vault is unlocked, only the key (on the heap, see `Key`) and
+//! the sealed bytes stay in memory. A password is decrypted when it's
+//! needed and wiped once used.
 //! Items in config.json point at their password by `secretRef`; the vault
 //! maps those refs to passwords and holds nothing else.
 
@@ -80,7 +81,11 @@ const _: () = assert!(
         && DEFAULT_KDF.lanes <= MAX_KDF.lanes
 );
 
-type Key = Zeroizing<[u8; KEY_LEN]>;
+/// On the heap, filled in place: moving a key moves only the pointer, so
+/// no stale copy of its bytes is left behind wherever it was before.
+type Key = Box<Zeroizing<[u8; KEY_LEN]>>;
+
+const _: () = assert!(std::mem::size_of::<Key>() == std::mem::size_of::<usize>());
 
 /// Why a vault operation didn't happen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -281,8 +286,10 @@ fn derive_key(password: &str, salt: &[u8], kdf: Kdf) -> Result<Key, VaultError> 
     let failed = |e: argon2::Error| VaultError::Failed(format!("vrrl couldn't derive the vault's key ({e})."));
     let params = argon2::Params::new(kdf.memory_kib, kdf.passes, kdf.lanes, Some(KEY_LEN)).map_err(failed)?;
     let argon = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
-    let mut key = Zeroizing::new([0u8; KEY_LEN]);
-    argon.hash_password_into(password.as_bytes(), salt, key.as_mut()).map_err(failed)?;
+    let mut key: Key = Box::new(Zeroizing::new([0u8; KEY_LEN]));
+    argon
+        .hash_password_into(password.as_bytes(), salt, key.as_mut_slice())
+        .map_err(failed)?;
     Ok(key)
 }
 
