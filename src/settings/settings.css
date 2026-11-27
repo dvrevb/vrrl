@@ -1,0 +1,234 @@
+/*
+ * Settings tokens and base elements. The design and the reasons behind it
+ * are in docs/settings-design.md. Quiet steel greys; brass only on the
+ * primary button and the selected row; the wheel preview is the bold thing.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --ground: #e6e9ec;
+  --pane: #f4f5f7;
+  --sidebar: #e0e4e8;
+  --ink: #1b2531;
+  --ink-muted: #556170;
+  --rule: #c9d0d7;
+  --field: #ffffff;
+  --field-rule: #7f8b97;
+  --brass: #c29a48;
+  --brass-edge: #8a6a2c;
+  --brass-hover: #cea656;
+  --brass-ink: #2b2210;
+  --hover: rgba(27, 37, 49, 0.07);
+  --selected: #eadcb9;
+  --focus: #7d5f26;
+  --oxide: #a3391f;
+  --oxide-wash: #f6e3dd;
+
+  --label-column: 112px;
+
+  font-family: "Encode Sans Variable", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--ground);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #11171e;
+    --pane: #18202a;
+    --sidebar: #141b23;
+    --ink: #e2e6ea;
+    --ink-muted: #9aa5b1;
+    --rule: #2a3643;
+    --field: #0f151c;
+    --field-rule: #5a6877;
+    --brass-hover: #d1aa58;
+    --hover: rgba(226, 230, 234, 0.08);
+    --selected: #3a311f;
+    --focus: #e4cb8a;
+    --oxide: #ef9c84;
+    --oxide-wash: #3a2019;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+input[type="text"],
+select,
+textarea {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--field-rule);
+  border-radius: 4px;
+  background: var(--field);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--oxide);
+  box-shadow: inset 3px 0 0 var(--oxide);
+}
+
+.code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
+  font-size: 13px;
+}
+
+/* Buttons: plain outlines by default; brass only for the one action that saves. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--field-rule);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.button.primary {
+  border-color: var(--brass-edge);
+  background: var(--brass);
+  color: var(--brass-ink);
+  font-weight: 600;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--brass-hover);
+}
+
+.button.danger {
+  border-color: transparent;
+  color: var(--oxide);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: var(--oxide-wash);
+}
+
+.button.quiet {
+  border-color: transparent;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A field: label in a column on the left, control and its note on the right. */
+.field {
+  display: grid;
+  grid-template-columns: var(--label-column) minmax(0, 1fr);
+  gap: 4px 16px;
+  align-items: start;
+}
+
+.field > label,
+.field > .label {
+  padding-top: 6px;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.note {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-muted);
+}
+
+.note.problem {
+  color: var(--oxide);
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding-top: 6px;
+}
+
+.choices.stacked {
+  flex-direction: column;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.choice input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+
+.muted {
+  color: var(--ink-muted);
+}

@@ -1,0 +1,42 @@
+// Browser preview of Settings (`npm run dev`, outside Tauri): URL parameters
+// set up a state to look at or screenshot, e.g.
+// `/settings.html?select=websites/github&rename=Git%20hub`.
+//
+// - `tab=general`: open the General tab
+// - `select=<id>`: select an item
+// - `add=<type>`: add a new item of that type to the selection
+// - `rename=<text>`: rename the selected item (leaves unsaved changes)
+// - `attempt=1`: try to save, showing every problem
+// - `problem=1`: pretend config.json couldn't be read
+// - `mode=portal|external`: pretend the desktop binds the shortcut
+
+import type { HotkeyMode } from "../shared/types";
+import type { AddableType } from "./tree";
+
+export interface SettingsPreview {
+  tab: "wheel" | "general";
+  select: string | null;
+  add: AddableType | null;
+  rename: string | null;
+  attempt: boolean;
+  problem: boolean;
+  mode: HotkeyMode | null;
+}
+
+const ADDABLE = new Set(["group", "website", "app", "path", "script", "snippet", "system"]);
+const MODES = new Set(["native", "portal", "external"]);
+
+export function readSettingsPreview(search: string): SettingsPreview {
+  const params = new URLSearchParams(search);
+  const add = params.get("add");
+  const mode = params.get("mode");
+  return {
+    tab: params.get("tab") === "general" ? "general" : "wheel",
+    select: params.get("select"),
+    add: add && ADDABLE.has(add) ? (add as AddableType) : null,
+    rename: params.get("rename"),
+    attempt: params.get("attempt") === "1",
+    problem: params.get("problem") === "1",
+    mode: mode && MODES.has(mode) ? (mode as HotkeyMode) : null,
+  };
+}

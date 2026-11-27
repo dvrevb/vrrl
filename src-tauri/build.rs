@@ -8,6 +8,8 @@ fn main() {
             "execute",
             "hide_wheel",
             "open_settings",
+            "get_config",
+            "save_config",
         ]),
     ))
     .expect("failed to run tauri-build");

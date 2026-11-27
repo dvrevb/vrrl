@@ -1,16 +1,19 @@
 //! The wheel window: created hidden at startup, shown on demand.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::core::geometry::{Point, cursor_in_window};
-use crate::platform::{FocusToken, Platform, lock};
+use crate::core::model::Item;
+use crate::core::triggers::TriggerState;
+use crate::platform::{FocusToken, Platform, TriggerFn, lock};
 
 pub const LABEL: &str = "wheel";
 const EVENT_OPEN: &str = "wheel://open";
 const EVENT_CLOSE: &str = "wheel://close";
+const EVENT_TREE: &str = "wheel://tree";
 
 #[derive(Default)]
 pub struct WheelState {
@@ -48,6 +51,24 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
         }
     });
     Ok(())
+}
+
+/// What the wheel's shortcut does: toggle the wheel, unless triggers are
+/// paused from the tray.
+pub fn hotkey_trigger(app: &AppHandle) -> TriggerFn {
+    let app = app.clone();
+    Arc::new(move || {
+        if !app.state::<TriggerState>().is_paused() {
+            toggle(&app);
+        }
+    })
+}
+
+/// Hand the wheel its new tree after Settings saved.
+pub fn tree_changed(app: &AppHandle, tree: &Item) {
+    if let Err(e) = app.emit_to(LABEL, EVENT_TREE, tree) {
+        log::error!("Couldn't send the wheel its new items: {e}");
+    }
 }
 
 pub fn toggle(app: &AppHandle) {

@@ -1,21 +1,45 @@
 import type { GroupItem, Item, PlatformInfo, SystemAction } from "./types";
 
+const ALL_ACTIONS: SystemAction[] = [
+  "lock",
+  "sleep",
+  "restart",
+  "shutdown",
+  "playPause",
+  "nextTrack",
+  "previousTrack",
+  "mute",
+  "volumeUp",
+  "volumeDown",
+  "screenshot",
+  "showDesktop",
+  "taskManager",
+  "emptyTrash",
+  "toggleDarkMode",
+];
+
 /** Used by `api.ts` when the page runs outside Tauri (browser preview). */
 export const fixturePlatformInfo: PlatformInfo = {
   os: "windows",
   session: null,
   hotkeyMode: "native",
   hotkey: "Ctrl+Alt+Space",
+  defaultHotkey: "Ctrl+Alt+Space",
   features: {
     cursorPosition: true,
     focusRestore: true,
     mouseHold: true,
     paste: true,
   },
-  modifierLabels: { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" },
+  modifierLabels: { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win", joiner: "+" },
   pasteKey: "Ctrl+V",
   appPickerLabel: "Start menu apps",
+  shells: ["powershell", "pwsh", "cmd"],
+  systemActions: ALL_ACTIONS,
 };
+
+/** Where the browser preview pretends config.json lives. */
+export const fixtureConfigPath = "C:\\Users\\you\\AppData\\Roaming\\com.vrrl.launcher\\config.json";
 
 const group = (
   id: string,
@@ -40,7 +64,8 @@ const action = (id: string, label: string, act: SystemAction): Item => ({
 
 /**
  * Preview tree. It covers more states than the default tree: password
- * cartridges, a group that spins (12 items), and an empty group.
+ * cartridges, a group that spins (12 items), an empty group, and an item
+ * meant for another system.
  */
 export const fixtureTree: GroupItem = group("root", "vrrl", undefined, [
   group("passwords", "Passwords", "key", [
@@ -65,6 +90,13 @@ export const fixtureTree: GroupItem = group("root", "vrrl", undefined, [
     { type: "app", id: "apps/code", label: "Visual Studio Code", path: "code.exe" },
     { type: "app", id: "apps/terminal", label: "Terminal", path: "wt.exe", icon: "terminal" },
     { type: "app", id: "apps/notepad", label: "Notepad", path: "notepad.exe" },
+    {
+      type: "app",
+      id: "apps/finder",
+      label: "Finder",
+      path: "/System/Library/CoreServices/Finder.app",
+      platforms: ["macos"],
+    },
   ]),
   group("snippets", "Snippets", "clipboard", [
     { type: "snippet", id: "snippets/shrug", label: "Shrug", text: "¯\\_(ツ)_/¯", mode: "paste" },

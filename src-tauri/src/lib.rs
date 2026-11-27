@@ -5,12 +5,11 @@ mod settings_window;
 mod tray;
 mod wheel;
 
-use std::sync::RwLock;
-
 use tauri::{AppHandle, Manager, RunEvent};
 
 use crate::core::cli::{self, CliAction};
-use crate::core::defaults;
+use crate::core::config::{self, ConfigState};
+use crate::core::defaults::{self, Machine};
 use crate::core::triggers::TriggerState;
 use crate::platform::{HotkeyMode, Platform};
 
@@ -41,17 +40,19 @@ pub fn run() {
         .manage(platform)
         .manage(wheel::WheelState::default())
         .manage(TriggerState::default())
-        .manage(commands::TreeState(RwLock::new(defaults::default_tree())))
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
             commands::get_tree,
             commands::execute,
             commands::hide_wheel,
-            commands::open_settings
+            commands::open_settings,
+            commands::get_config,
+            commands::save_config
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             log::info!("vrrl starting on {}", handle.state::<Platform>().describe());
+            handle.manage(load_config(&handle)?);
             handle.state::<Platform>().overlay.setup(&handle)?;
             wheel::create(&handle)?;
             tray::create(&handle)?;
@@ -87,20 +88,27 @@ fn run_cli_action(app: &AppHandle, action: CliAction, from_second_launch: bool) 
     }
 }
 
+fn load_config(app: &AppHandle) -> anyhow::Result<ConfigState> {
+    let platform = app.state::<Platform>();
+    let paths = app.path();
+    let path = paths.app_config_dir()?.join(config::FILE_NAME);
+    let state = ConfigState::load(&*platform.storage, path, platform.os, || {
+        defaults::default_config(&Machine {
+            system_actions: platform.system_actions,
+            home: paths.home_dir().ok(),
+            documents: paths.document_dir().ok(),
+            downloads: paths.download_dir().ok(),
+        })
+    });
+    log::info!("Using {}", state.path().display());
+    Ok(state)
+}
+
 fn register_hotkey(app: &AppHandle) {
     let platform = app.state::<Platform>();
-    // Until Settings exist (milestone 3), the platform default is used.
-    let accelerator = platform.default_hotkey;
-    let handle = app.clone();
-    let result = platform.hotkey.register(
-        app,
-        accelerator,
-        Box::new(move || {
-            if !handle.state::<TriggerState>().is_paused() {
-                wheel::toggle(&handle);
-            }
-        }),
-    );
+    let saved = app.state::<ConfigState>().config().settings.hotkey;
+    let accelerator = saved.as_deref().unwrap_or(platform.default_hotkey);
+    let result = platform.hotkey.register(app, accelerator, wheel::hotkey_trigger(app));
     match (result, platform.hotkey.mode()) {
         (Err(e), _) => {
             log::warn!("Couldn't register the wheel shortcut {accelerator}: {e:#}");

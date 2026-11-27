@@ -1,5 +1,6 @@
 // Shapes shared with Rust. Field names match the serde (camelCase) output
-// of `src-tauri/src/platform/mod.rs` and `src-tauri/src/core/model.rs`.
+// of `src-tauri/src/platform/mod.rs`, `src-tauri/src/core/model.rs`,
+// `src-tauri/src/core/config.rs` and `src-tauri/src/commands.rs`.
 
 export type Os = "windows" | "macos" | "linux";
 
@@ -80,6 +81,8 @@ export interface ModifierLabels {
   alt: string;
   shift: string;
   meta: string;
+  /** What goes between the keys of a shortcut: "+", or "" on macOS. */
+  joiner: string;
 }
 
 export interface PlatformInfo {
@@ -88,11 +91,50 @@ export interface PlatformInfo {
   hotkeyMode: HotkeyMode;
   /** The bound shortcut, when known. */
   hotkey: string | null;
+  /** The shortcut used when the user hasn't picked one. */
+  defaultHotkey: string;
   features: Features;
   modifierLabels: ModifierLabels;
   pasteKey: string;
   appPickerLabel: string;
+  /** Shells a script can run in here, the default first. */
+  shells: Shell[];
+  /** System actions this platform can run. */
+  systemActions: SystemAction[];
 }
+
+/** The settings stored in config.json. */
+export interface Settings {
+  /** The wheel's shortcut (`Ctrl+Alt+Space`), or null for the platform default. */
+  hotkey: string | null;
+}
+
+/** What Settings edits, as returned by `get_config` and `save_config`. */
+export interface ConfigView {
+  settings: Settings;
+  /** The whole tree, including items meant for other systems. */
+  root: GroupItem;
+  /** Whether vrrl starts when the user signs in. */
+  autostart: boolean;
+  /** Where config.json lives. */
+  path: string;
+  /** Why config.json couldn't be read at startup, if it couldn't. */
+  problem: string | null;
+}
+
+/** Something to fix before the config can be saved. */
+export interface Problem {
+  /** The item at fault, or null for a setting or the tree as a whole. */
+  itemId: string | null;
+  /** The field at fault, named as in the JSON (`label`, `url`, `hotkey`, …). */
+  field: string;
+  message: string;
+}
+
+/** Why `save_config` didn't save. Nothing was saved in either case. */
+export type SaveError =
+  | { kind: "invalid"; problems: Problem[] }
+  | { kind: "failed"; message: string };
 
 export interface Point {
   x: number;

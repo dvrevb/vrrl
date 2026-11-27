@@ -3,8 +3,28 @@
 mod overlay;
 mod portal_hotkey;
 
-use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY};
+use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS};
+use crate::core::model::SystemAction;
+use crate::platform::file_storage::FileStorage;
 use crate::platform::{Features, Os, Platform, Session};
+
+/// Wayland has no protocol for showing the desktop.
+const SYSTEM_ACTIONS: &[SystemAction] = &[
+    SystemAction::Lock,
+    SystemAction::Sleep,
+    SystemAction::Restart,
+    SystemAction::Shutdown,
+    SystemAction::PlayPause,
+    SystemAction::NextTrack,
+    SystemAction::PreviousTrack,
+    SystemAction::Mute,
+    SystemAction::VolumeUp,
+    SystemAction::VolumeDown,
+    SystemAction::Screenshot,
+    SystemAction::TaskManager,
+    SystemAction::EmptyTrash,
+    SystemAction::ToggleDarkMode,
+];
 
 pub fn platform() -> Platform {
     Platform {
@@ -20,7 +40,10 @@ pub fn platform() -> Platform {
         paste_key: PASTE_KEY,
         app_picker_label: APP_PICKER_LABEL,
         default_hotkey: DEFAULT_HOTKEY,
+        shells: SHELLS,
+        system_actions: SYSTEM_ACTIONS,
         overlay: Box::new(overlay::WaylandOverlay),
         hotkey: Box::new(portal_hotkey::PortalHotkey::default()),
+        storage: Box::new(FileStorage),
     }
 }

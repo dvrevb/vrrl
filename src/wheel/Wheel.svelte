@@ -8,6 +8,7 @@
     getTree,
     hideWheel,
     inTauri,
+    onTreeChanged,
     onWheelClose,
     onWheelOpen,
     openSettings,
@@ -162,6 +163,8 @@
       }
       void onWheelOpen((event) => opened(event.cursor)).then(keep);
       void onWheelClose(reset).then(keep);
+      // Settings saved: the next open uses the new items.
+      void onTreeChanged((root) => (tree = root)).then(keep);
     });
 
     return () => {

@@ -7,16 +7,19 @@ mod wayland;
 mod x11;
 
 use super::{ModifierLabels, Platform, Session};
+use crate::core::model::Shell;
 
 const MODIFIER_LABELS: ModifierLabels = ModifierLabels {
     ctrl: "Ctrl",
     alt: "Alt",
     shift: "Shift",
     meta: "Super",
+    joiner: "+",
 };
 const PASTE_KEY: &str = "Ctrl+V";
 const APP_PICKER_LABEL: &str = "Installed apps";
 const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+const SHELLS: &[Shell] = &[Shell::Bash, Shell::Sh, Shell::Zsh, Shell::Pwsh];
 
 pub fn platform() -> Platform {
     let session = session_from_env(

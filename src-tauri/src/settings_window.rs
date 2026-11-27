@@ -43,8 +43,8 @@ fn build(app: &AppHandle) {
 
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
         .title("vrrl settings")
-        .inner_size(760.0, 520.0)
-        .min_inner_size(560.0, 400.0)
+        .inner_size(1120.0, 720.0)
+        .min_inner_size(720.0, 520.0)
         .center()
         .build();
 

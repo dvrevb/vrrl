@@ -1,11 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The Settings window.",
+  "description": "The Settings window: read and save the config, hear about dropped files, close itself after asking about unsaved changes.",
   "windows": ["settings"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "allow-get-platform-info"
+    "core:window:allow-destroy",
+    "allow-get-platform-info",
+    "allow-get-config",
+    "allow-save-config"
   ]
 }

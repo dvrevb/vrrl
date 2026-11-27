@@ -13,6 +13,17 @@ pub enum Os {
     Linux,
 }
 
+impl Os {
+    /// The system's name as people write it, for messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Os::Windows => "Windows",
+            Os::Macos => "macOS",
+            Os::Linux => "Linux",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
@@ -89,6 +100,20 @@ pub enum Shell {
     Zsh,
 }
 
+impl Shell {
+    /// The shell's command name, for messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Shell::Powershell => "powershell",
+            Shell::Pwsh => "pwsh",
+            Shell::Cmd => "cmd",
+            Shell::Sh => "sh",
+            Shell::Bash => "bash",
+            Shell::Zsh => "zsh",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SnippetMode {
@@ -116,6 +141,26 @@ pub enum SystemAction {
     ToggleDarkMode,
 }
 
+impl SystemAction {
+    pub const ALL: [SystemAction; 15] = [
+        Self::Lock,
+        Self::Sleep,
+        Self::Restart,
+        Self::Shutdown,
+        Self::PlayPause,
+        Self::NextTrack,
+        Self::PreviousTrack,
+        Self::Mute,
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::Screenshot,
+        Self::ShowDesktop,
+        Self::TaskManager,
+        Self::EmptyTrash,
+        Self::ToggleDarkMode,
+    ];
+}
+
 impl Item {
     /// Find the item with `id` in this item and its descendants.
     pub fn find(&self, id: &str) -> Option<&Item> {
@@ -130,6 +175,40 @@ impl Item {
 
     pub fn is_group(&self) -> bool {
         matches!(self.kind, ItemKind::Group { .. })
+    }
+
+    /// Whether this item appears on `os`. An empty `platforms` list means
+    /// every system.
+    pub fn shows_on(&self, os: Os) -> bool {
+        self.platforms.is_empty() || self.platforms.contains(&os)
+    }
+
+    /// A copy without the items meant for other systems. A group left out
+    /// takes its contents with it.
+    pub fn for_os(&self, os: Os) -> Item {
+        let kind = match &self.kind {
+            ItemKind::Group { children } => ItemKind::Group {
+                children: children.iter().filter(|c| c.shows_on(os)).map(|c| c.for_os(os)).collect(),
+            },
+            other => other.clone(),
+        };
+        Item {
+            id: self.id.clone(),
+            label: self.label.clone(),
+            icon: self.icon.clone(),
+            platforms: self.platforms.clone(),
+            kind,
+        }
+    }
+
+    /// Visit this item and every descendant, parents before children.
+    pub fn walk<'a>(&'a self, visit: &mut impl FnMut(&'a Item)) {
+        visit(self);
+        if let ItemKind::Group { children } = &self.kind {
+            for child in children {
+                child.walk(visit);
+            }
+        }
     }
 
     /// The item kind's `type` tag, for logs.
@@ -244,6 +323,54 @@ mod tests {
         let json = serde_json::to_string(&tree).expect("serializes");
         let back: Item = serde_json::from_str(&json).expect("deserializes");
         assert_eq!(back, tree);
+    }
+
+    fn on(mut item: Item, platforms: &[Os]) -> Item {
+        item.platforms = platforms.to_vec();
+        item
+    }
+
+    fn ids(item: &Item) -> Vec<&str> {
+        let mut ids = Vec::new();
+        item.walk(&mut |i| ids.push(i.id.as_str()));
+        ids
+    }
+
+    #[test]
+    fn an_item_without_platforms_shows_everywhere() {
+        let item = leaf("a");
+        assert!(item.shows_on(Os::Windows) && item.shows_on(Os::Macos) && item.shows_on(Os::Linux));
+    }
+
+    #[test]
+    fn an_item_with_platforms_shows_only_there() {
+        let item = on(leaf("a"), &[Os::Macos, Os::Linux]);
+        assert!(!item.shows_on(Os::Windows));
+        assert!(item.shows_on(Os::Linux));
+    }
+
+    #[test]
+    fn for_os_drops_other_systems_items_and_their_contents() {
+        let tree = group(
+            "root",
+            vec![
+                leaf("everywhere"),
+                on(leaf("mac-only"), &[Os::Macos]),
+                group("g", vec![on(leaf("win-only"), &[Os::Windows]), leaf("in-g")]),
+                on(group("linux-group", vec![leaf("inside-linux-group")]), &[Os::Linux]),
+            ],
+        );
+        assert_eq!(ids(&tree.for_os(Os::Windows)), ["root", "everywhere", "g", "win-only", "in-g"]);
+        assert_eq!(
+            ids(&tree.for_os(Os::Linux)),
+            ["root", "everywhere", "g", "in-g", "linux-group", "inside-linux-group"]
+        );
+    }
+
+    #[test]
+    fn walk_visits_parents_before_children() {
+        let tree = group("root", vec![group("g", vec![leaf("a")]), leaf("b")]);
+        assert_eq!(ids(&tree), ["root", "g", "a", "b"]);
     }
 
     #[test]

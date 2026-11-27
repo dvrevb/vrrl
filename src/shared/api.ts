@@ -6,8 +6,11 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { GroupItem, PlatformInfo, WheelOpen } from "./types";
-import { fixturePlatformInfo, fixtureTree } from "./fixtures";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { ConfigView, GroupItem, PlatformInfo, Settings, WheelOpen } from "./types";
+import { fixtureConfigPath, fixturePlatformInfo, fixtureTree } from "./fixtures";
+import { forOs } from "./items";
 
 export const inTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -17,9 +20,9 @@ export async function getPlatformInfo(): Promise<PlatformInfo> {
   return invoke<PlatformInfo>("get_platform_info");
 }
 
-/** The wheel's item tree. The root is always a group. */
+/** The wheel's item tree: only this system's items. The root is always a group. */
 export async function getTree(): Promise<GroupItem> {
-  if (!inTauri) return fixtureTree;
+  if (!inTauri) return forOs(fixtureTree, fixturePlatformInfo.os);
   return invoke<GroupItem>("get_tree");
 }
 
@@ -67,4 +70,86 @@ export async function onWheelOpen(
 export async function onWheelClose(handler: () => void): Promise<() => void> {
   if (!inTauri) return () => {};
   return listen("wheel://close", () => handler());
+}
+
+/** Subscribe to the wheel's tree changing after Settings saved. */
+export async function onTreeChanged(
+  handler: (root: GroupItem) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return listen<GroupItem>("wheel://tree", (e) => handler(e.payload));
+}
+
+/** The config for Settings to edit. */
+export async function getConfig(): Promise<ConfigView> {
+  if (!inTauri) {
+    return {
+      settings: { hotkey: null },
+      root: structuredClone(fixtureTree),
+      autostart: false,
+      path: fixtureConfigPath,
+      problem: null,
+    };
+  }
+  return invoke<ConfigView>("get_config");
+}
+
+/**
+ * Check, save and apply the config. Resolves with the config as saved;
+ * rejects with a `SaveError` when nothing was saved.
+ */
+export async function saveConfig(
+  settings: Settings,
+  root: GroupItem,
+  autostart: boolean,
+): Promise<ConfigView> {
+  if (!inTauri) {
+    console.info("[preview] save config", { settings, root, autostart });
+    return { settings, root, autostart, path: fixtureConfigPath, problem: null };
+  }
+  return invoke<ConfigView>("save_config", { settings, root, autostart });
+}
+
+/**
+ * Ask `shouldKeepOpen` whenever the user tries to close this window; when it
+ * returns true, the window stays open. Returns an unsubscribe function.
+ */
+export async function onCloseRequested(
+  shouldKeepOpen: () => boolean,
+): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return getCurrentWindow().onCloseRequested((event) => {
+    if (shouldKeepOpen()) event.preventDefault();
+  });
+}
+
+/** Close this window without asking `onCloseRequested` again. */
+export async function closeWindow(): Promise<void> {
+  if (!inTauri) {
+    console.info("[preview] close window");
+    return;
+  }
+  await getCurrentWindow().destroy();
+}
+
+/** Files dragged over or dropped on this window, positions in CSS pixels. */
+export type FileDrag =
+  | { type: "over"; x: number; y: number }
+  | { type: "drop"; paths: string[]; x: number; y: number }
+  | { type: "leave" };
+
+/** Subscribe to files being dragged onto this window. */
+export async function onFileDrag(handler: (event: FileDrag) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return getCurrentWebview().onDragDropEvent(({ payload }) => {
+    if (payload.type === "leave") {
+      handler({ type: "leave" });
+      return;
+    }
+    // Tauri reports physical pixels.
+    const x = payload.position.x / window.devicePixelRatio;
+    const y = payload.position.y / window.devicePixelRatio;
+    if (payload.type === "drop") handler({ type: "drop", paths: payload.paths, x, y });
+    else handler({ type: "over", x, y });
+  });
 }

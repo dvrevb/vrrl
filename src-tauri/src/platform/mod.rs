@@ -10,16 +10,21 @@
 //!
 //! `common` and `native_hotkey` hold helpers built on Tauri's own
 //! cross-platform API that several implementations share. They contain no OS
-//! checks.
+//! checks. `file_storage` is shared by every OS too, with the few lines that
+//! differ (file permissions, syncing a directory) behind `cfg` inside it.
 
 use serde::Serialize;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::core::geometry::{MonitorArea, Point};
 pub use crate::core::model::Os;
+use crate::core::model::{Shell, SystemAction};
 
 mod common;
+mod file_storage;
 mod native_hotkey;
 
 #[cfg(test)]
@@ -71,6 +76,8 @@ pub struct ModifierLabels {
     pub alt: &'static str,
     pub shift: &'static str,
     pub meta: &'static str,
+    /// What goes between the keys of a shortcut: `+`, or nothing on macOS (`⇧⌘Space`).
+    pub joiner: &'static str,
 }
 
 /// Sent to the frontend by `get_platform_info`. Mirrors `src/shared/types.ts`.
@@ -81,10 +88,13 @@ pub struct PlatformInfo {
     pub session: Option<Session>,
     pub hotkey_mode: HotkeyMode,
     pub hotkey: Option<String>,
+    pub default_hotkey: &'static str,
     pub features: Features,
     pub modifier_labels: ModifierLabels,
     pub paste_key: &'static str,
     pub app_picker_label: &'static str,
+    pub shells: &'static [Shell],
+    pub system_actions: &'static [SystemAction],
 }
 
 /// Opaque handle to whatever had focus before the wheel opened
@@ -133,19 +143,37 @@ pub trait Overlay: Send + Sync {
     fn settings_closed(&self, _app: &AppHandle) {}
 }
 
-pub type TriggerFn = Box<dyn Fn() + Send + Sync + 'static>;
+pub type TriggerFn = Arc<dyn Fn() + Send + Sync + 'static>;
 
 /// The global shortcut that opens the wheel.
 pub trait Hotkey: Send + Sync {
     fn mode(&self) -> HotkeyMode;
 
-    /// Bind `accelerator` (Tauri syntax, e.g. `Ctrl+Alt+Space`) to `on_trigger`.
+    /// Bind `accelerator` (Tauri syntax, e.g. `Ctrl+Alt+Space`) to `on_trigger`,
+    /// replacing the shortcut bound before. If the new one can't be bound,
+    /// the old one stays bound and the error is returned.
+    ///
     /// Implementations that bind asynchronously return `Ok` once binding has
-    /// started and report failures through `mode()` and the log.
+    /// started and report failures through `mode()` and the log. Those are
+    /// only ever called once, at startup: their desktop owns later changes.
     fn register(&self, app: &AppHandle, accelerator: &str, on_trigger: TriggerFn) -> anyhow::Result<()>;
 
     /// The shortcut as currently bound, when known.
     fn bound(&self) -> Option<String>;
+}
+
+/// The files vrrl keeps: its config, and later the vault.
+pub trait Storage: Send + Sync {
+    /// The file's contents, or `None` if it doesn't exist.
+    fn read(&self, path: &Path) -> io::Result<Option<String>>;
+
+    /// Replace the file's contents so that a crash leaves either the old or
+    /// the new contents, never a mix. Creates the parent folder if needed.
+    /// Only the current user may read the result.
+    fn write_atomic(&self, path: &Path, contents: &str) -> io::Result<()>;
+
+    /// Rename a file, replacing `to` if it exists.
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
 }
 
 /// Everything the rest of the app needs from the OS.
@@ -158,8 +186,13 @@ pub struct Platform {
     pub app_picker_label: &'static str,
     /// Shortcut used until the user picks one in Settings.
     pub default_hotkey: &'static str,
+    /// Shells a script item can run in here, the default first.
+    pub shells: &'static [Shell],
+    /// System actions this platform can run.
+    pub system_actions: &'static [SystemAction],
     pub overlay: Box<dyn Overlay>,
     pub hotkey: Box<dyn Hotkey>,
+    pub storage: Box<dyn Storage>,
 }
 
 impl Platform {
@@ -169,10 +202,13 @@ impl Platform {
             session: self.session,
             hotkey_mode: self.hotkey.mode(),
             hotkey: self.hotkey.bound(),
+            default_hotkey: self.default_hotkey,
             features: self.features,
             modifier_labels: self.modifier_labels,
             paste_key: self.paste_key,
             app_picker_label: self.app_picker_label,
+            shells: self.shells,
+            system_actions: self.system_actions,
         }
     }
 }
@@ -223,8 +259,12 @@ mod tests {
         let json = serde_json::to_value(fake::platform().info()).expect("serializes");
         assert_eq!(json["os"], "windows");
         assert_eq!(json["hotkeyMode"], "native");
+        assert_eq!(json["defaultHotkey"], "Ctrl+Alt+Space");
         assert_eq!(json["features"]["cursorPosition"], true);
         assert_eq!(json["modifierLabels"]["meta"], "Win");
+        assert_eq!(json["modifierLabels"]["joiner"], "+");
+        assert_eq!(json["shells"][0], "powershell");
+        assert_eq!(json["systemActions"][0], "lock");
         assert!(json["session"].is_null());
     }
 }

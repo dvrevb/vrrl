@@ -2,7 +2,9 @@
 
 mod overlay;
 
-use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY};
+use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS};
+use crate::core::model::SystemAction;
+use crate::platform::file_storage::FileStorage;
 use crate::platform::native_hotkey::NativeHotkey;
 use crate::platform::{Features, Os, Platform, Session};
 
@@ -20,7 +22,10 @@ pub fn platform() -> Platform {
         paste_key: PASTE_KEY,
         app_picker_label: APP_PICKER_LABEL,
         default_hotkey: DEFAULT_HOTKEY,
+        shells: SHELLS,
+        system_actions: &SystemAction::ALL,
         overlay: Box::new(overlay::X11Overlay::default()),
         hotkey: Box::new(NativeHotkey::default()),
+        storage: Box::new(FileStorage),
     }
 }

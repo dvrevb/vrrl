@@ -3,8 +3,10 @@
 
 mod overlay;
 
+use super::file_storage::FileStorage;
 use super::native_hotkey::NativeHotkey;
 use super::{Features, ModifierLabels, Os, Platform};
+use crate::core::model::{Shell, SystemAction};
 
 pub fn platform() -> Platform {
     Platform {
@@ -21,12 +23,17 @@ pub fn platform() -> Platform {
             alt: "⌥",
             shift: "⇧",
             meta: "⌘",
+            joiner: "",
         },
         paste_key: "⌘V",
         app_picker_label: "Applications",
         // ⌃⌥Space is taken by input-source switching.
         default_hotkey: "Super+Shift+Space",
+        // zsh has been the login shell since macOS 10.15.
+        shells: &[Shell::Zsh, Shell::Bash, Shell::Sh, Shell::Pwsh],
+        system_actions: &SystemAction::ALL,
         overlay: Box::new(overlay::MacOverlay),
         hotkey: Box::new(NativeHotkey::default()),
+        storage: Box::new(FileStorage),
     }
 }
