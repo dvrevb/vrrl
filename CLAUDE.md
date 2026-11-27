@@ -15,7 +15,8 @@ Frontend (repo root):
 - `npm run build`: builds the frontend into `dist/` (two pages, wheel and settings).
 - `npm run dev` alone: renders the UI in a normal browser using fixture data (see `src/shared/api.ts`). Use it for screenshots. Both pages set up a scripted state from the URL:
   - Wheel: `/?at=640,400&moves=553,450;400,478&keys=ArrowRight&bg=%23e8e8e8` (see `src/wheel/preview.ts`).
-  - Settings: `/settings.html?select=websites/github&rename=Hub&attempt=1`, or `?tab=general&mode=external&problem=1` (see `src/settings/preview.ts`).
+  - Settings: `/settings.html?select=websites/github&rename=Hub&attempt=1`, `?tab=general&mode=external&problem=1`, or `?select=apps/code&pick=` for the app picker (see `src/settings/preview.ts`).
+  - Fixture app icons (`fixtureIcons`) are SVG stand-ins, so preview screenshots show full-colour icons.
 
 Rust (Windows host):
 - `cargo test --manifest-path ./src-tauri/Cargo.toml`. Single test: append a name filter, e.g. `cli::tests::last_recognised_argument_wins`.
@@ -46,14 +47,17 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 
 - All OS-specific code lives under `src-tauri/src/platform/`. `#[cfg(windows | target_os = …)]` may appear only there and in `Cargo.toml` target dependency tables.
 - `core/`, `commands.rs`, the window modules and the frontend never branch on the OS.
-- `platform/mod.rs` defines the traits (`Overlay`, `Hotkey`, `Storage`, with more added per milestone) and the `Platform` struct that `detect()` builds once. Besides the trait objects, `Platform` carries per-OS data: modifier labels, the default shortcut, the shells scripts can use, and the system actions it supports.
+- `platform/mod.rs` defines the traits and the `Platform` struct that `detect()` builds once. The traits are `Overlay`, `Hotkey`, `Storage`, `Launcher` (URLs, paths, apps, scripts, the installed-app list, icons, first-run apps), `System`, `Clipboard`, `Input` (paste → `Pasted | CopiedOnly`) and `Notifier`, with more added per milestone. Besides the trait objects, `Platform` carries per-OS data: modifier labels, the default shortcut, the shells scripts can use, and the system actions it supports.
+- Trait methods return `anyhow::Result` with messages meant for the user ("The system cannot find the file specified"); callers say what was being done. On Windows, `shell::os_error` turns a `windows::core::Error` into its message without the code.
   - The OS is chosen at compile time.
   - Linux picks X11 or Wayland at runtime from `XDG_SESSION_TYPE` / `WAYLAND_DISPLAY`. The session type decides, not the GDK backend.
 - `platform/common.rs` and `platform/native_hotkey.rs` are shared helpers built on Tauri's cross-platform API (no `cfg`). `native_hotkey` wraps the global-shortcut plugin and is used by Windows, macOS and X11. Registering again replaces the bound shortcut; if the new one can't be bound, the old one is restored.
 - `platform/file_storage.rs` is the `Storage` every OS uses: write a temp file, sync, rename over the target. Its few Unix-only lines (0600 permissions, syncing the folder) sit behind `cfg` inside it.
   - Wayland uses the XDG GlobalShortcuts portal (`ashpd`). If the portal is missing, it falls back to "external" mode: the user binds `vrrl --open` in their desktop.
   - `lib.rs` registers the global-shortcut plugin only when the hotkey mode is `Native`.
-- `platform/fake.rs` is a recording test double, so core logic can be tested on any OS.
+- `platform/unix.rs` (`cfg(unix)`, Linux and macOS) holds detached spawning (own process group, reaped by a thread), `run_to_end`, shell argv per `Shell`, and POSIX quoting. Its tests run in WSL.
+- Per OS, actions live in: Windows `windows/{shell,launch,apps,icons,system,clipboard,keys,notify,com}.rs` (`ShellExecuteExW`, AppsFolder, shell-item icons → PNG, WinRT toasts; `Com::init()` before shell/COM calls on any thread); Linux `linux/{xdg,desktop_entry,launch,icons,system,clipboard}.rs` shared by both sessions, plus `x11/input.rs` (XTest paste, `_NET_SHOWING_DESKTOP`); macOS `macos/{launch,system}.rs` (`open`, osascript, objc2; uncompiled until milestone 9).
+- zbus on Linux (MPRIS, notifications) is `ashpd::zbus`, the same zbus 5 as Tauri's stack. That's why there's no `tauri-plugin-notification`: its notify-rust pulls zbus 6.
 - The frontend learns what the OS supports only through `get_platform_info` → `PlatformInfo`: features, hotkey mode, modifier labels and so on.
   - `PlatformInfo` (serde, camelCase) is mirrored by hand in `src/shared/types.ts`. Keep the two in sync.
 
@@ -69,12 +73,16 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
   - Esc or a click on empty space calls `hide_wheel(restoreFocus: true)`.
   - Losing focus hides the wheel without restoring focus.
   - Rust emits `wheel://close` so the frontend clears its state.
+- **Running an item** (`execute`): hide the wheel and restore focus first, then `actions::run_in_background` runs it on its own thread through `core::executor::Runner` (`~` expansion, script folders, the snippet paste flow with `core::clipboard::Mark` deciding whether to put the old text back). Failures, and "copied, press Ctrl+V" where pasting isn't possible, become notifications via `Notifier`, since the wheel is gone by then.
+- Restart, Shut down and Empty trash need a second click in the wheel (`intent.ts` `armed`); Rust doesn't check this.
+- App icons: `app_icon(path)` returns a `data:` URL (cached in `actions::IconCache` for the process's life). The frontend's `src/shared/appIcons.svelte.ts` keeps them reactive; the wheel preloads its tree's icons.
 - The `settings` window is created on demand and destroyed on close. On macOS, `Overlay::settings_opened` / `settings_closed` switch the activation policy (Regular while Settings is open).
 
 ### Config
 
 - `config.json` lives in Tauri's `app_config_dir()`: `{version, settings, root}`. `core/config.rs` parses it (rejecting unknown or newer layout versions), validates it, and holds it in `ConfigState`, managed in `setup` before any window opens.
-- First run writes the per-OS defaults (`core/defaults.rs`: only supported system actions; Documents and Downloads from Tauri's path API, written `~`-relative when inside home).
+- First run writes the per-OS defaults (`core/defaults.rs`: apps from `Launcher::default_apps`; only supported system actions; Documents and Downloads from Tauri's path API, written `~`-relative when inside home).
+- New settings get a serde default (`Settings`'s `Default`), so older files keep loading without a version bump.
 - An unreadable file is renamed to `config.broken.json`, never overwritten. vrrl starts with the defaults and Settings shows a banner saying so.
 - The file is read only at startup. Hand edits made while vrrl runs apply at the next start.
 - Items whose `platforms` exclude this OS stay in the file but never reach the wheel: `get_tree` and `execute` use `ConfigState::wheel_tree()`.
@@ -93,14 +101,14 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 
 - App commands are declared in `src-tauri/build.rs` (`AppManifest::commands`). Each window's allowed commands are listed in `src-tauri/capabilities/{wheel,settings}.json`.
 - A new command must be added to both places, or the webview's call is denied.
-- Settings also has `core:window:allow-destroy`: once JS listens for close requests, the window closes only when JS destroys it (after asking about unsaved changes).
+- Settings also has `core:window:allow-destroy`: once JS listens for close requests, the window closes only when JS destroys it (after asking about unsaved changes). It has `dialog:allow-open` for the Browse… buttons (`tauri-plugin-dialog`).
 - The CSP is strict (`tauri.conf.json`). `devCsp` additionally allows Vite's HMR websocket.
 
 ### Frontend
 
 - Vite multi-page: `index.html` → `src/wheel/`, `settings.html` → `src/settings/`.
 - Wheel: `intent.ts` is the interaction state machine (pure functions over an `Intent`, returning effects; time is passed in). `geometry.ts` holds the layout math. `Wheel.svelte` feeds them events and runs the effects. `Cylinder.svelte` draws one cylinder. Design tokens and the reasons behind them are in `docs/wheel-design.md`.
-- Settings: `Settings.svelte` holds a `$state` draft of the config and the save flow. `TreeEditor`, `ItemForm`, `Preview` (the wheel's `Cylinder`, read-only) and `GeneralPanel` edit it in place. The pure logic is in `tree.ts` (tree edits, dropped files → items), `validate.ts` and `hotkey.ts` (recording shortcuts as `KeyboardEvent.code` names, which `native_hotkey.rs`'s tests check the plugin parses). Design notes are in `docs/settings-design.md`.
+- Settings: `Settings.svelte` holds a `$state` draft of the config and the save flow. `TreeEditor`, `ItemForm` (with `AppPicker`), `Preview` (the wheel's `Cylinder`, read-only) and `GeneralPanel` edit it in place. The pure logic is in `tree.ts` (tree edits, dropped files → items), `validate.ts` and `hotkey.ts` (recording shortcuts as `KeyboardEvent.code` names, which `native_hotkey.rs`'s tests check the plugin parses). Design notes are in `docs/settings-design.md`.
 - The item model (`Item`, a `type`-tagged union) lives in `src-tauri/src/core/model.rs` and is mirrored by hand in `src/shared/types.ts`.
 - `src/shared/api.ts` is the only place that touches `@tauri-apps/api`. Outside Tauri (checked via `__TAURI_INTERNALS__`, never the OS) it serves `src/shared/fixtures.ts`.
 - `vite.config.ts` picks the build target per webview engine (`chrome105` for WebView2, `safari15` for WebKit). The code must work in both Chromium and WebKit.

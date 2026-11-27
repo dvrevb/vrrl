@@ -95,3 +95,21 @@ toggles, a blue accent). What changed and why:
   looks on a light wallpaper, so it stays.
 - Still to check in the real app: dragging rows, dropping files, the
   shortcut recorder, 150–200% display scaling.
+
+## Milestone 4 additions
+
+- **Pick an app…** opens the system's app list (Start menu apps,
+  Applications, installed apps) in a modal: a search field over the list,
+  arrow keys and Enter from the field, Esc to close. Rows fetch their icon
+  only once scrolled into view. A letter stands in for a missing icon,
+  muted so it doesn't outweigh real ones. Picking fills the path, and the
+  name too while it's empty or still the previous pick's.
+- **Browse…** sits beside every path field (app, start-in folder, browser,
+  script file); a file-or-folder item gets **Choose file…** and **Choose
+  folder…**. In the narrow form column the buttons wrap under the field,
+  which reads as the field's own actions.
+- Tree rows, the icon picker's "Automatic" swatch and the preview show an
+  app's own icon.
+- General gains **Snippets**: put back what was on the clipboard after
+  pasting (on by default, shown only where vrrl can paste). Its note says
+  plainly that only text comes back.
