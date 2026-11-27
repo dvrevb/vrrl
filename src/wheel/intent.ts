@@ -97,6 +97,9 @@ export interface Intent {
 
 export type Effect =
   | { type: "execute"; id: string }
+  /** A password item: Rust copies its password, or says the vault is locked. */
+  | { type: "copySecret"; id: string }
+  | { type: "copyUsername"; id: string }
   | { type: "close" }
   | { type: "openSettings" }
   /** Call `tick` again after this delay. */
@@ -154,6 +157,18 @@ export function click(s: Intent, p: Point, now: number): Effect[] {
     case "slot":
       return activate(s, aim.depth, aim.slot, false);
   }
+}
+
+/**
+ * A right-click (`p`), or Shift+Enter on the aimed chamber (no `p`): copy a
+ * password item's user name. Anything else is only aimed at.
+ */
+export function secondary(s: Intent, p: Point | null, now: number): Effect[] {
+  const effects = p ? aimAt(s, p, now, false) : [];
+  const item = aimedItem(s);
+  if (item?.type !== "password" || !item.username?.trim()) return effects;
+  s.armed = null;
+  return [...effects, { type: "copyUsername", id: item.id }];
 }
 
 /** Advance the hover delay, or the grace for a pointer heading to a sub-wheel. */
@@ -380,7 +395,7 @@ function activate(s: Intent, depth: number, slot: number, fromKeyboard: boolean)
       return NONE;
     }
     s.armed = null;
-    return [{ type: "execute", id: item.id }];
+    return [item.type === "password" ? { type: "copySecret", id: item.id } : { type: "execute", id: item.id }];
   }
 
   s.pending = null;

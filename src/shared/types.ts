@@ -1,7 +1,7 @@
 // Shapes shared with Rust. Field names match the serde (camelCase) output
 // of `src-tauri/src/platform/mod.rs`, `src-tauri/src/core/model.rs`,
-// `src-tauri/src/core/config.rs` and `src-tauri/src/commands.rs`.
-// `InstalledApp` mirrors `platform::InstalledApp`.
+// `src-tauri/src/core/config.rs`, `src-tauri/src/core/vault.rs` and
+// `src-tauri/src/commands.rs`. `InstalledApp` mirrors `platform::InstalledApp`.
 
 export type Os = "windows" | "macos" | "linux";
 
@@ -110,6 +110,30 @@ export interface Settings {
   hotkey: string | null;
   /** After pasting a snippet, put back the text the clipboard held before. */
   restoreClipboard: boolean;
+  /** How long a copied password stays on the clipboard (5–600). */
+  clipboardClearSeconds: number;
+  /** How long the vault stays unlocked without being used (1–1440). */
+  vaultLockMinutes: number;
+}
+
+export type VaultState = "missing" | "locked" | "unlocked" | "unreadable";
+
+/** Where the vault stands (`vault_status`, `vault://status`). Mirrors `core::vault::Status`. */
+export interface VaultStatus {
+  state: VaultState;
+  /** The password refs that have a password, while unlocked. */
+  stored: string[];
+  /** Why vault.bin can't be used, when it can't. */
+  problem: string | null;
+  /** Where vault.bin lives. */
+  path: string;
+}
+
+/** Why a vault command failed. Mirrors `core::vault::VaultError`. */
+export interface VaultError {
+  kind: "missing" | "locked" | "wrongPassword" | "notStored" | "exists" | "unreadable" | "failed";
+  /** Ready to show. */
+  message: string;
 }
 
 /** An app Settings' app picker offers (`list_installed_apps`). */

@@ -12,7 +12,7 @@ use tauri::{AppHandle, WebviewWindow};
 use super::{
     AppLaunch, Clipboard, DefaultApp, FocusToken, Features, Hotkey, HotkeyMode, Icon, Input, InstalledApp,
     Launcher, ModifierLabels, Notifier, Os, Overlay, OverlayContext, PasteOutcome, Platform, ScriptRun,
-    ScriptSource, Storage, System, TriggerFn, lock,
+    ScriptSource, SessionFn, SessionWatcher, Storage, System, TriggerFn, lock,
 };
 use crate::core::model::{Shell, SystemAction};
 
@@ -73,18 +73,23 @@ impl Hotkey for FakeHotkey {
 /// the way a full or read-only disk would.
 #[derive(Default)]
 pub struct FakeStorage {
-    pub files: Mutex<HashMap<PathBuf, String>>,
+    pub files: Mutex<HashMap<PathBuf, Vec<u8>>>,
     pub fail_writes: AtomicBool,
 }
 
 impl FakeStorage {
     pub fn with_file(path: &Path, contents: &str) -> Self {
         let storage = Self::default();
-        lock(&storage.files).insert(path.to_owned(), contents.to_owned());
+        lock(&storage.files).insert(path.to_owned(), contents.as_bytes().to_vec());
         storage
     }
 
+    /// A text file's contents.
     pub fn file(&self, path: &Path) -> Option<String> {
+        self.bytes(path).map(|b| String::from_utf8(b).expect("a text file"))
+    }
+
+    pub fn bytes(&self, path: &Path) -> Option<Vec<u8>> {
         lock(&self.files).get(path).cloned()
     }
 
@@ -97,13 +102,13 @@ impl FakeStorage {
 }
 
 impl Storage for FakeStorage {
-    fn read(&self, path: &Path) -> io::Result<Option<String>> {
-        Ok(self.file(path))
+    fn read_bytes(&self, path: &Path) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.bytes(path))
     }
 
-    fn write_atomic(&self, path: &Path, contents: &str) -> io::Result<()> {
+    fn write_bytes_atomic(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
         self.check_writable()?;
-        lock(&self.files).insert(path.to_owned(), contents.to_owned());
+        lock(&self.files).insert(path.to_owned(), contents.to_vec());
         Ok(())
     }
 
@@ -220,6 +225,8 @@ impl System for FakeSystem {
 /// Clipboard text in memory, with or without a change counter.
 pub struct FakeClipboard {
     pub text: Mutex<Option<String>>,
+    /// Whether the text was put there as a secret.
+    pub secret: AtomicBool,
     has_marker: bool,
     writes: AtomicU64,
 }
@@ -229,9 +236,16 @@ impl FakeClipboard {
     pub fn with_marker() -> Self {
         Self {
             text: Mutex::new(None),
+            secret: AtomicBool::new(false),
             has_marker: true,
             writes: AtomicU64::new(0),
         }
+    }
+
+    fn write(&self, text: Option<&str>, secret: bool) {
+        *lock(&self.text) = text.map(str::to_owned);
+        self.secret.store(secret, Ordering::Relaxed);
+        self.writes.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Like Linux, which doesn't.
@@ -249,8 +263,17 @@ impl Clipboard for FakeClipboard {
     }
 
     fn set_text(&self, text: &str) -> anyhow::Result<()> {
-        *lock(&self.text) = Some(text.to_owned());
-        self.writes.fetch_add(1, Ordering::Relaxed);
+        self.write(Some(text), false);
+        Ok(())
+    }
+
+    fn set_secret(&self, text: &str) -> anyhow::Result<()> {
+        self.write(Some(text), true);
+        Ok(())
+    }
+
+    fn clear(&self) -> anyhow::Result<()> {
+        self.write(None, false);
         Ok(())
     }
 
@@ -308,6 +331,15 @@ impl Notifier for FakeNotifier {
     }
 }
 
+/// Never reports anything; tests call the vault's lock directly.
+pub struct FakeSessionWatcher;
+
+impl SessionWatcher for FakeSessionWatcher {
+    fn watch(&self, _on_event: SessionFn) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 /// A Windows-like platform with a bound `Ctrl+Alt+Space` hotkey.
 pub fn platform() -> Platform {
     Platform {
@@ -342,5 +374,6 @@ pub fn platform() -> Platform {
         clipboard: Box::new(FakeClipboard::with_marker()),
         input: Box::new(FakeInput::copying_only()),
         notifier: Box::new(FakeNotifier::default()),
+        session_watcher: Box::new(FakeSessionWatcher),
     }
 }

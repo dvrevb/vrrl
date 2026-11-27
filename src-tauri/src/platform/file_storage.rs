@@ -17,15 +17,15 @@ use super::Storage;
 pub struct FileStorage;
 
 impl Storage for FileStorage {
-    fn read(&self, path: &Path) -> io::Result<Option<String>> {
-        match fs::read_to_string(path) {
+    fn read_bytes(&self, path: &Path) -> io::Result<Option<Vec<u8>>> {
+        match fs::read(path) {
             Ok(contents) => Ok(Some(contents)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
     }
 
-    fn write_atomic(&self, path: &Path, contents: &str) -> io::Result<()> {
+    fn write_bytes_atomic(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
         let dir = path
             .parent()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path has no parent folder"))?;
@@ -52,13 +52,13 @@ fn temp_path(path: &Path) -> io::Result<PathBuf> {
     Ok(path.with_file_name(name))
 }
 
-fn write_synced(path: &Path, contents: &str) -> io::Result<()> {
+fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     owner_only(&mut options);
     let mut file = options.open(path)?;
     restrict(&file)?;
-    file.write_all(contents.as_bytes())?;
+    file.write_all(contents)?;
     file.sync_all()
 }
 

@@ -8,6 +8,7 @@ mod keys;
 mod launch;
 mod notify;
 mod overlay;
+mod session;
 mod shell;
 mod system;
 
@@ -46,5 +47,6 @@ pub fn platform() -> Platform {
         clipboard: Box::new(clipboard::WindowsClipboard),
         input: Box::new(clipboard::WindowsInput),
         notifier: Box::new(notify::WindowsNotifier),
+        session_watcher: Box::new(session::WindowsSessionWatcher),
     }
 }

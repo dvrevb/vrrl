@@ -4,8 +4,8 @@
 import type { GroupItem, Item, ItemType, Os, PlatformInfo, Shell } from "../shared/types";
 import { OS_ORDER } from "./labels";
 
-/** The item types Settings can add. Passwords come from the vault. */
-export type AddableType = Exclude<ItemType, "password">;
+/** The item types Settings can add: all of them. */
+export type AddableType = ItemType;
 
 export interface Located {
   item: Item;
@@ -107,9 +107,34 @@ export function newId(root: GroupItem, random: () => number = Math.random): stri
   }
 }
 
+/**
+ * A fresh ref for a password item's password in the vault. Random, so a
+ * config copied to another machine never points at an unrelated password.
+ */
+export function newSecretRef(
+  fill: (bytes: Uint8Array<ArrayBuffer>) => void = (b) => crypto.getRandomValues(b),
+): string {
+  const bytes = new Uint8Array(8);
+  fill(bytes);
+  return `secret-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Every password ref in the tree, on every system. */
+export function secretRefs(root: GroupItem): Set<string> {
+  const refs = new Set<string>();
+  const visit = (item: Item) => {
+    if (item.type === "password") refs.add(item.secretRef);
+    else if (isGroup(item)) item.children.forEach(visit);
+  };
+  visit(root);
+  return refs;
+}
+
 /** A new, empty item of `type`, ready for its form. */
 export function newItem(type: AddableType, id: string, info: PlatformInfo): Item {
   switch (type) {
+    case "password":
+      return { type, id, label: "", secretRef: newSecretRef() };
     case "group":
       return { type, id, label: "", children: [] };
     case "website":
@@ -241,6 +266,9 @@ export function normalizeTree<T extends Item>(item: T): T {
     case "script":
       if (copy.command !== undefined) copy.command = copy.command.trim();
       if (copy.file !== undefined) copy.file = copy.file.trim();
+      break;
+    case "password":
+      setOptional(copy, "username", trimmed(copy.username));
       break;
     default:
       break;

@@ -86,7 +86,8 @@ impl Runner<'_> {
                 }
                 self.system.run(*action)?;
             }
-            ItemKind::Password { .. } => bail!("Passwords need vrrl's vault, which isn't ready yet."),
+            // The wheel copies passwords through `copy_secret`, never here.
+            ItemKind::Password { .. } => bail!("Passwords are copied from the vault."),
         }
         Ok(Outcome::Done)
     }

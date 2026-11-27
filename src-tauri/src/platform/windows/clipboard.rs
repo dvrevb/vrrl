@@ -5,8 +5,9 @@ use std::time::Duration;
 use ::windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use ::windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
-    OpenClipboard, SetClipboardData,
+    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
+use ::windows::core::w;
 use ::windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 use ::windows::Win32::System::Ole::CF_UNICODETEXT;
 use ::windows::Win32::UI::Input::KeyboardAndMouse::VK_V;
@@ -66,32 +67,82 @@ impl Clipboard for WindowsClipboard {
     }
 
     fn set_text(&self, text: &str) -> anyhow::Result<()> {
-        let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        put_text(text, false)
+    }
+
+    fn set_secret(&self, text: &str) -> anyhow::Result<()> {
+        put_text(text, true)
+    }
+
+    fn clear(&self) -> anyhow::Result<()> {
         let _open = Open::new()?;
-        // SAFETY: the clipboard is open; the memory is filled while locked and
-        // belongs to the clipboard once `SetClipboardData` succeeds.
-        unsafe {
-            EmptyClipboard().map_err(os_error)?;
-            let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2).map_err(os_error)?;
-            let data = GlobalLock(memory).cast::<u16>();
-            if data.is_null() {
-                let _ = GlobalFree(Some(memory));
-                bail!("Windows ran out of memory for the clipboard.");
-            }
-            data.copy_from_nonoverlapping(units.as_ptr(), units.len());
-            let _ = GlobalUnlock(memory);
-            if let Err(e) = SetClipboardData(TEXT, Some(HANDLE(memory.0))) {
-                let _ = GlobalFree(Some(memory));
-                return Err(os_error(e));
-            }
-        }
-        Ok(())
+        // SAFETY: the clipboard is open.
+        unsafe { EmptyClipboard() }.map_err(os_error)
     }
 
     fn change_marker(&self) -> Option<u64> {
         // SAFETY: no preconditions.
         Some(u64::from(unsafe { GetClipboardSequenceNumber() }))
     }
+}
+
+/// Replace the clipboard with `text`. A `secret` also carries the formats
+/// that keep it out of clipboard history (Win+V), off the cloud clipboard
+/// and away from clipboard monitors that honour them.
+fn put_text(text: &str, secret: bool) -> anyhow::Result<()> {
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_ne_bytes()).collect();
+    let _open = Open::new()?;
+    // SAFETY: the clipboard is open.
+    unsafe { EmptyClipboard() }.map_err(os_error)?;
+    put(TEXT, &bytes)?;
+    if secret && let Err(e) = keep_private() {
+        // A password that couldn't be marked mustn't stay behind unmarked.
+        // SAFETY: the clipboard is still open.
+        let _ = unsafe { EmptyClipboard() };
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Add the formats that keep the open clipboard's contents out of history,
+/// the cloud clipboard and clipboard monitors.
+fn keep_private() -> anyhow::Result<()> {
+    let zero = 0u32.to_ne_bytes();
+    for name in [
+        w!("ExcludeClipboardContentFromMonitorProcessing"),
+        w!("CanIncludeInClipboardHistory"),
+        w!("CanUploadToCloudClipboard"),
+    ] {
+        // SAFETY: a valid, NUL-terminated name.
+        let format = unsafe { RegisterClipboardFormatW(name) };
+        if format == 0 {
+            bail!("Windows didn't register a clipboard format: {}", std::io::Error::last_os_error());
+        }
+        put(format, &zero)?;
+    }
+    Ok(())
+}
+
+/// Add `bytes` to the open clipboard in `format`.
+fn put(format: u32, bytes: &[u8]) -> anyhow::Result<()> {
+    // SAFETY: the caller opened the clipboard; the memory is filled while
+    // locked and belongs to the clipboard once `SetClipboardData` succeeds.
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(os_error)?;
+        let data = GlobalLock(memory).cast::<u8>();
+        if data.is_null() {
+            let _ = GlobalFree(Some(memory));
+            bail!("Windows ran out of memory for the clipboard.");
+        }
+        data.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+        let _ = GlobalUnlock(memory);
+        if let Err(e) = SetClipboardData(format, Some(HANDLE(memory.0))) {
+            let _ = GlobalFree(Some(memory));
+            return Err(os_error(e));
+        }
+    }
+    Ok(())
 }
 
 pub struct WindowsInput;

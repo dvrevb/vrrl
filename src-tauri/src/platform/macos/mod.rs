@@ -3,6 +3,7 @@
 
 mod launch;
 mod overlay;
+mod session;
 mod system;
 
 use super::file_storage::FileStorage;
@@ -42,5 +43,6 @@ pub fn platform() -> Platform {
         clipboard: Box::new(system::MacClipboard),
         input: Box::new(system::MacInput),
         notifier: Box::new(system::MacNotifier),
+        session_watcher: Box::new(session::MacSessionWatcher),
     }
 }

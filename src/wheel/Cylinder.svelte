@@ -33,9 +33,11 @@
     openSlot: number | null;
     /** The aimed item waits to be chosen again, by a click or a key press. */
     confirm?: "click" | "key" | null;
+    /** Shown under an aimed password's name while it can't be copied ("Locked"). */
+    vaultNote?: string | null;
   }
 
-  let { level, depth, aimedSlot, hubAimed, openSlot, confirm = null }: Props = $props();
+  let { level, depth, aimedSlot, hubAimed, openSlot, confirm = null, vaultNote = null }: Props = $props();
 
   const uid = `cyl${nextUid++}`;
   const TAU = Math.PI * 2;
@@ -209,6 +211,9 @@
       <!-- Asked as a question: choosing it again is the yes. -->
       <span class="label">{aimedItem.label.trim()}?</span>
       <span class="caption confirm">{confirm === "key" ? "Press again" : "Click again"}</span>
+    {:else if aimedItem?.type === "password" && vaultNote}
+      <span class="label">{aimedItem.label}</span>
+      <span class="caption muted">{vaultNote}</span>
     {:else if aimedItem}
       <span class="label">{aimedItem.label}</span>
     {:else if depth === 0}
@@ -438,7 +443,8 @@
   }
 
   /* Muted against the name, so the name still says what will happen. */
-  .confirm {
+  .confirm,
+  .muted {
     color: #c9b88d;
   }
 </style>

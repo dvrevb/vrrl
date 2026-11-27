@@ -12,6 +12,14 @@ fn main() {
             "save_config",
             "app_icon",
             "list_installed_apps",
+            "copy_secret",
+            "copy_username",
+            "vault_status",
+            "vault_unlock",
+            "vault_create",
+            "vault_change_password",
+            "vault_lock",
+            "vault_reveal",
         ]),
     ))
     .expect("failed to run tauri-build");

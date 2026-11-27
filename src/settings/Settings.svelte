@@ -3,7 +3,7 @@
   // it, Rust writes and applies it (the wheel, the shortcut, starting at
   // sign-in), and Discard changes goes back to what was saved.
   import { onMount, tick } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import {
     closeWindow,
     getConfig,
@@ -11,16 +11,30 @@
     inTauri,
     onCloseRequested,
     onFileDrag,
+    onShowTab,
+    onVaultStatus,
+    openingTab,
     saveConfig,
+    setPreviewVault,
+    vaultStatus,
   } from "../shared/api";
   import { showsOn } from "../shared/items";
-  import type { ConfigView, GroupItem, PlatformInfo, Problem, SaveError, Settings } from "../shared/types";
+  import type {
+    ConfigView,
+    GroupItem,
+    PlatformInfo,
+    Problem,
+    SaveError,
+    Settings,
+    VaultStatus,
+  } from "../shared/types";
   import GeneralPanel from "./GeneralPanel.svelte";
   import ItemForm from "./ItemForm.svelte";
   import Preview from "./Preview.svelte";
   import TreeEditor from "./TreeEditor.svelte";
+  import VaultPanel from "./VaultPanel.svelte";
   import { ACTION_NAMES } from "./labels";
-  import { type SettingsPreview, readSettingsPreview } from "./preview";
+  import { type SettingsPreview, type Tab, asTab, readSettingsPreview } from "./preview";
   import {
     type AddableType,
     canMoveInto,
@@ -35,6 +49,7 @@
     newItem,
     normalizeTree,
     removeItem,
+    secretRefs,
     shift,
     stableJson,
   } from "./tree";
@@ -46,13 +61,23 @@
     autostart: boolean;
   }
 
-  type Tab = "wheel" | "general";
+  const TABS: [Tab, string][] = [
+    ["wheel", "Wheel"],
+    ["vault", "Vault"],
+    ["general", "General"],
+  ];
 
   let info = $state<PlatformInfo | null>(null);
   /** The config as last saved (or loaded). Never edited. */
   let saved = $state.raw<ConfigView | null>(null);
   let draft = $state<Draft | null>(null);
   let loadError = $state<string | null>(null);
+  let vault = $state.raw<VaultStatus | null>(null);
+  /**
+   * Passwords typed for password items, by `secretRef`, until Save changes
+   * puts them in the vault. Those of items deleted since are left out.
+   */
+  const secrets = new SvelteMap<string, string>();
 
   let tab = $state<Tab>("wheel");
   let selectedId = $state("root");
@@ -82,9 +107,17 @@
   });
 
   const savedJson = $derived(saved ? stableJson(toDraft(saved)) : "");
-  const dirty = $derived(!!draft && stableJson(draft) !== savedJson);
+  const refsInTree = $derived(draft ? secretRefs(draft.root) : new Set<string>());
+  const typedSecrets = $derived([...secrets].filter(([secretRef]) => refsInTree.has(secretRef)));
+  const dirty = $derived(!!draft && (stableJson(draft) !== savedJson || typedSecrets.length > 0));
 
-  const problems = $derived(info && draft ? validateConfig(draft.settings, draft.root, info) : []);
+  /** The refs that will have a password once saved, while the vault can tell. */
+  const willHavePassword = $derived(
+    vault?.state === "unlocked" ? new Set([...vault.stored, ...typedSecrets.map(([secretRef]) => secretRef)]) : null,
+  );
+  const problems = $derived(
+    info && draft ? validateConfig(draft.settings, draft.root, info, willHavePassword) : [],
+  );
   const problemKey = (p: { itemId: string | null; field: string }) => `${p.itemId ?? ""}:${p.field}`;
   const shownProblems = $derived(
     attempted ? [...problems, ...serverProblems] : problems.filter((p) => touched.has(problemKey(p))),
@@ -182,9 +215,11 @@
 
   async function reveal(problem: Problem) {
     if (problem.itemId === null) {
-      tab = problem.field === "hotkey" ? "general" : "wheel";
+      const field = problem.field;
+      tab = field === "hotkey" ? "general" : field === "root" ? "wheel" : "vault";
       await tick();
-      if (problem.field === "hotkey") document.querySelector<HTMLElement>(".hotkey button")?.focus();
+      if (field === "hotkey") document.querySelector<HTMLElement>(".hotkey button")?.focus();
+      else document.getElementById(`field-${field}`)?.focus();
       return;
     }
     tab = "wheel";
@@ -206,9 +241,11 @@
     saving = true;
     notice = null;
     const wanted = $state.snapshot(draft);
+    const passwords = Object.fromEntries(typedSecrets);
     try {
-      const view = await saveConfig(wanted.settings, normalizeTree(wanted.root), wanted.autostart);
+      const view = await saveConfig(wanted.settings, normalizeTree(wanted.root), wanted.autostart, passwords);
       saved = view;
+      secrets.clear();
       // If the OS kept its own choice about starting at sign-in, the
       // request stays in the draft as an unsaved change.
       draft = { ...structuredClone(toDraft(view)), autostart: wanted.autostart };
@@ -236,6 +273,7 @@
   function discard() {
     if (!saved) return;
     draft = structuredClone(toDraft(saved));
+    secrets.clear();
     attempted = false;
     touched.clear();
     serverProblems = [];
@@ -259,7 +297,9 @@
   function onTabKey(event: KeyboardEvent) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    tab = tab === "wheel" ? "general" : "wheel";
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const index = TABS.findIndex(([id]) => id === tab);
+    tab = TABS[(index + step + TABS.length) % TABS.length]![0];
     void tick().then(() => document.getElementById(`tab-${tab}`)?.focus());
   }
 
@@ -296,11 +336,17 @@
     let disposed = false;
     const keep = (stop: () => void) => (disposed ? stop() : stops.push(stop));
 
+    void onVaultStatus((status) => (vault = status)).then(keep);
+    void onShowTab((name) => (tab = asTab(name) ?? tab)).then(keep);
+
     void (async () => {
       try {
         const preview = inTauri ? null : readSettingsPreview(window.location.search);
-        const [platform, view] = await Promise.all([getPlatformInfo(), getConfig()]);
+        if (preview?.vault) setPreviewVault(preview.vault);
+        const [platform, view, status] = await Promise.all([getPlatformInfo(), getConfig(), vaultStatus()]);
         if (disposed) return;
+        vault = status;
+        tab = asTab(openingTab()) ?? tab;
         info = preview?.mode ? { ...platform, hotkeyMode: preview.mode, hotkey: null } : platform;
         if (preview?.problem) {
           view.problem =
@@ -346,7 +392,7 @@
 <div class="app">
   <header class="top">
     <div class="tabs" role="tablist" aria-label="Settings">
-      {#each [["wheel", "Wheel"], ["general", "General"]] as [id, label] (id)}
+      {#each TABS as [id, label] (id)}
         <button
           type="button"
           class="tab"
@@ -355,7 +401,7 @@
           aria-selected={tab === id}
           aria-controls="panel-{id}"
           tabindex={tab === id ? 0 : -1}
-          onclick={() => (tab = id as Tab)}
+          onclick={() => (tab = id)}
           onkeydown={onTabKey}
         >
           {label}
@@ -371,7 +417,7 @@
   <main>
     {#if loadError}
       <p class="load-error">vrrl couldn't load its settings: {loadError}</p>
-    {:else if !info || !draft || !saved || !located || !currentGroup}
+    {:else if !info || !draft || !saved || !vault || !located || !currentGroup}
       <p class="load-error muted">Loading…</p>
     {:else if tab === "wheel"}
       <div class="wheel-tab" role="tabpanel" id="panel-wheel" aria-labelledby="tab-wheel">
@@ -414,6 +460,14 @@
                   ondelete={remove}
                   focusName={fresh === located.item.id}
                   pickerSearch={previewPick}
+                  {vault}
+                  secret={located.item.type === "password" ? secrets.get(located.item.secretRef) : undefined}
+                  onsecret={(value) => {
+                    if (located.item.type !== "password") return;
+                    if (value === null) secrets.delete(located.item.secretRef);
+                    else secrets.set(located.item.secretRef, value);
+                  }}
+                  onopenvault={() => (tab = "vault")}
                 />
               {/key}
             {:else}
@@ -427,6 +481,15 @@
             {/if}
           </div>
         </div>
+      </div>
+    {:else if tab === "vault"}
+      <div class="general-tab" role="tabpanel" id="panel-vault" aria-labelledby="tab-vault">
+        <VaultPanel
+          status={vault}
+          settings={draft.settings}
+          problem={(field) => problemFor(null, field)}
+          ontouch={(field) => touch(null, field)}
+        />
       </div>
     {:else}
       <div class="general-tab" role="tabpanel" id="panel-general" aria-labelledby="tab-general">

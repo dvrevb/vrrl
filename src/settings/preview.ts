@@ -2,7 +2,9 @@
 // set up a state to look at or screenshot, e.g.
 // `/settings.html?select=websites/github&rename=Git%20hub`.
 //
-// - `tab=general`: open the General tab
+// - `tab=vault|general`: open that tab
+// - `vault=missing|locked|unlocked|unreadable`: the pretend vault's state
+//   (locked by default; any master password but "wrong" unlocks it)
 // - `select=<id>`: select an item
 // - `add=<type>`: add a new item of that type to the selection
 // - `rename=<text>`: rename the selected item (leaves unsaved changes)
@@ -12,11 +14,19 @@
 // - `pick=<search>`: open the app picker for the selected app item, with
 //   that search typed (`pick=` for none)
 
-import type { HotkeyMode } from "../shared/types";
+import type { HotkeyMode, VaultState } from "../shared/types";
 import type { AddableType } from "./tree";
 
+export type Tab = "wheel" | "vault" | "general";
+
+/** A tab's name as Rust or a URL gives it, if it's one of Settings' tabs. */
+export function asTab(name: string | null): Tab | null {
+  return name === "wheel" || name === "vault" || name === "general" ? name : null;
+}
+
 export interface SettingsPreview {
-  tab: "wheel" | "general";
+  tab: Tab;
+  vault: VaultState | null;
   select: string | null;
   add: AddableType | null;
   rename: string | null;
@@ -27,15 +37,18 @@ export interface SettingsPreview {
   pick: string | null;
 }
 
-const ADDABLE = new Set(["group", "website", "app", "path", "script", "snippet", "system"]);
+const ADDABLE = new Set(["group", "website", "app", "path", "script", "snippet", "system", "password"]);
 const MODES = new Set(["native", "portal", "external"]);
+const VAULT_STATES = new Set(["missing", "locked", "unlocked", "unreadable"]);
 
 export function readSettingsPreview(search: string): SettingsPreview {
   const params = new URLSearchParams(search);
   const add = params.get("add");
   const mode = params.get("mode");
+  const vault = params.get("vault");
   return {
-    tab: params.get("tab") === "general" ? "general" : "wheel",
+    tab: asTab(params.get("tab")) ?? "wheel",
+    vault: vault && VAULT_STATES.has(vault) ? (vault as VaultState) : null,
     select: params.get("select"),
     add: add && ADDABLE.has(add) ? (add as AddableType) : null,
     rename: params.get("rename"),

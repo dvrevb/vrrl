@@ -7,6 +7,7 @@ mod clipboard;
 mod desktop_entry;
 mod icons;
 mod launch;
+mod session;
 mod system;
 mod wayland;
 mod x11;

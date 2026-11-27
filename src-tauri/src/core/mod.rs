@@ -9,3 +9,4 @@ pub mod executor;
 pub mod geometry;
 pub mod model;
 pub mod triggers;
+pub mod vault;

@@ -5,6 +5,7 @@ mod overlay;
 
 use super::clipboard::{LinuxClipboard, LinuxNotifier};
 use super::launch::LinuxLauncher;
+use super::session::LogindSessionWatcher;
 use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS};
 use crate::core::model::SystemAction;
 use crate::platform::file_storage::FileStorage;
@@ -35,5 +36,6 @@ pub fn platform() -> Platform {
         clipboard: Box::new(LinuxClipboard::default()),
         input: Box::new(input::X11Input),
         notifier: Box::new(LinuxNotifier),
+        session_watcher: Box::new(LogindSessionWatcher),
     }
 }

@@ -9,18 +9,57 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import type { ConfigView, GroupItem, InstalledApp, PlatformInfo, Settings, WheelOpen } from "./types";
+import type {
+  ConfigView,
+  GroupItem,
+  InstalledApp,
+  PlatformInfo,
+  Settings,
+  VaultError,
+  VaultState,
+  VaultStatus,
+  WheelOpen,
+} from "./types";
 import {
   fixtureConfigPath,
   fixtureIcons,
   fixtureInstalledApps,
   fixturePlatformInfo,
+  fixtureSettings,
   fixtureTree,
+  fixtureVault,
 } from "./fixtures";
 import { forOs } from "./items";
 
 export const inTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/**
+ * The browser preview's vault: any master password but "wrong" opens it.
+ * Its passwords never leave this module, as the real ones never leave Rust.
+ */
+const preview = {
+  vault: { ...fixtureVault.status, stored: [...fixtureVault.status.stored] },
+  secrets: { ...fixtureVault.secrets } as Record<string, string>,
+  listeners: [] as ((status: VaultStatus) => void)[],
+};
+
+function previewStatus(): VaultStatus {
+  const unlocked = preview.vault.state === "unlocked";
+  return { ...preview.vault, stored: unlocked ? Object.keys(preview.secrets) : [] };
+}
+
+/** Browser preview only: start with the vault in `state`. */
+export function setPreviewVault(state: VaultState): void {
+  preview.vault.state = state;
+  preview.vault.problem =
+    state === "unreadable" ? "vrrl can't read its vault file: its layout isn't one vrrl knows." : null;
+  if (state === "missing") preview.secrets = {};
+  const status = previewStatus();
+  preview.listeners.forEach((listener) => listener(status));
+}
+
+const vaultError = (kind: VaultError["kind"], message: string): VaultError => ({ kind, message });
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!inTauri) return fixturePlatformInfo;
@@ -73,13 +112,118 @@ export async function hideWheel(restoreFocus: boolean): Promise<void> {
   await invoke("hide_wheel", { restoreFocus });
 }
 
-/** Close the wheel and open Settings. */
-export async function openSettings(): Promise<void> {
+/** Close the wheel and open Settings, on the Vault tab with `vault`. */
+export async function openSettings(vault = false): Promise<void> {
   if (!inTauri) {
-    console.info("[preview] open settings");
+    console.info("[preview] open settings", { vault });
     return;
   }
-  await invoke("open_settings");
+  await invoke("open_settings", { vault });
+}
+
+/**
+ * Copy a password item's password; Rust closes the wheel. Rejects with a
+ * `VaultError` of kind `locked` or `missing`, and the wheel stays open.
+ */
+export async function copySecret(id: string): Promise<void> {
+  if (!inTauri) {
+    if (preview.vault.state === "unlocked") {
+      console.info(`[preview] copy the password of ${id}`);
+      return;
+    }
+    throw preview.vault.state === "missing"
+      ? vaultError("missing", "There's no vault yet. Set it up in Settings.")
+      : vaultError("locked", "The vault is locked.");
+  }
+  await invoke("copy_secret", { id });
+}
+
+/** Copy a password item's user name; Rust closes the wheel. */
+export async function copyUsername(id: string): Promise<void> {
+  if (!inTauri) {
+    console.info(`[preview] copy the user name of ${id}`);
+    return;
+  }
+  await invoke("copy_username", { id });
+}
+
+export async function vaultStatus(): Promise<VaultStatus> {
+  if (!inTauri) return previewStatus();
+  return invoke<VaultStatus>("vault_status");
+}
+
+/** Unlock the vault. Rejects with a `VaultError` (`wrongPassword`, …). */
+export async function vaultUnlock(password: string): Promise<void> {
+  if (!inTauri) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (password === "wrong") throw vaultError("wrongPassword", "Wrong master password. Try again.");
+    setPreviewVault("unlocked");
+    return;
+  }
+  await invoke("vault_unlock", { password });
+}
+
+/**
+ * Create the vault, unlocked. With `replace`, the existing one is kept
+ * aside first; resolves with where it went.
+ */
+export async function vaultCreate(password: string, replace: boolean): Promise<string | null> {
+  if (!inTauri) {
+    const kept = preview.vault.state === "missing" ? null : preview.vault.path.replace("vault.bin", "vault.old.bin");
+    preview.secrets = {};
+    setPreviewVault("unlocked");
+    return replace ? kept : null;
+  }
+  return invoke<string | null>("vault_create", { password, replace });
+}
+
+export async function vaultChangePassword(current: string, next: string): Promise<void> {
+  if (!inTauri) {
+    if (current === "wrong") throw vaultError("wrongPassword", "Wrong master password. Try again.");
+    return;
+  }
+  await invoke("vault_change_password", { current, new: next });
+}
+
+export async function vaultLock(): Promise<void> {
+  if (!inTauri) {
+    setPreviewVault("locked");
+    return;
+  }
+  await invoke("vault_lock");
+}
+
+/** A stored password, for Settings to show. */
+export async function vaultReveal(secretRef: string): Promise<string> {
+  if (!inTauri) {
+    const secret = preview.secrets[secretRef];
+    if (secret === undefined) throw vaultError("notStored", "No password is stored for it. Enter one in Settings.");
+    return secret;
+  }
+  return invoke<string>("vault_reveal", { secretRef });
+}
+
+/** Subscribe to the vault locking, unlocking, or changing what it stores. */
+export async function onVaultStatus(handler: (status: VaultStatus) => void): Promise<() => void> {
+  if (!inTauri) {
+    preview.listeners.push(handler);
+    return () => {
+      preview.listeners = preview.listeners.filter((l) => l !== handler);
+    };
+  }
+  return listen<VaultStatus>("vault://status", (e) => handler(e.payload));
+}
+
+/** The tab Settings was opened on (set by Rust before the page loads), if any. */
+export function openingTab(): string | null {
+  const tab = (window as { vrrlOpeningTab?: unknown }).vrrlOpeningTab;
+  return typeof tab === "string" ? tab : null;
+}
+
+/** Subscribe to Rust asking the open Settings window to show a tab. */
+export async function onShowTab(handler: (tab: string) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return listen<string>("settings://show-tab", (e) => handler(e.payload));
 }
 
 /** Subscribe to the wheel opening. Returns an unsubscribe function. */
@@ -116,7 +260,7 @@ export async function onTreeChanged(
 export async function getConfig(): Promise<ConfigView> {
   if (!inTauri) {
     return {
-      settings: { hotkey: null, restoreClipboard: true },
+      settings: { ...fixtureSettings },
       root: structuredClone(fixtureTree),
       autostart: false,
       path: fixtureConfigPath,
@@ -127,19 +271,26 @@ export async function getConfig(): Promise<ConfigView> {
 }
 
 /**
- * Check, save and apply the config. Resolves with the config as saved;
- * rejects with a `SaveError` when nothing was saved.
+ * Check, save and apply the config, and put `secrets` (passwords by their
+ * `secretRef`) in the vault. Resolves with the config as saved; rejects
+ * with a `SaveError`.
  */
 export async function saveConfig(
   settings: Settings,
   root: GroupItem,
   autostart: boolean,
+  secrets: Record<string, string>,
 ): Promise<ConfigView> {
   if (!inTauri) {
-    console.info("[preview] save config", { settings, root, autostart });
+    console.info("[preview] save config", { settings, root, autostart, secrets: Object.keys(secrets) });
+    if (Object.keys(secrets).length && preview.vault.state !== "unlocked") {
+      throw { kind: "failed", message: "Unlock the vault to save the passwords you entered." };
+    }
+    Object.assign(preview.secrets, secrets);
+    setPreviewVault(preview.vault.state);
     return { settings, root, autostart, path: fixtureConfigPath, problem: null };
   }
-  return invoke<ConfigView>("save_config", { settings, root, autostart });
+  return invoke<ConfigView>("save_config", { settings, root, autostart, secrets });
 }
 
 /**

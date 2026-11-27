@@ -4,18 +4,25 @@
   // and carries out its effects.
   import { onMount } from "svelte";
   import {
+    copySecret,
+    copyUsername,
     execute,
     getTree,
     hideWheel,
     inTauri,
     onTreeChanged,
+    onVaultStatus,
     onWheelClose,
     onWheelOpen,
     openSettings,
+    setPreviewVault,
+    vaultStatus,
+    vaultUnlock,
   } from "../shared/api";
-  import type { GroupItem, Point } from "../shared/types";
+  import type { GroupItem, Point, VaultError, VaultState } from "../shared/types";
   import { preloadIcons } from "../shared/appIcons.svelte";
   import Cylinder from "./Cylinder.svelte";
+  import UnlockPlate from "./UnlockPlate.svelte";
   import {
     type Effect,
     type Intent,
@@ -26,10 +33,12 @@
     openWheel,
     pointerMove,
     scrollWheel,
+    secondary,
     tick,
   } from "./intent";
   import { POINTER_WAIT_MS, resolvePlacement } from "./placement";
   import { readPreviewScript } from "./preview";
+  import { placePlate } from "./unlock";
 
   let tree: GroupItem | null = null;
   let intent = $state<Intent | null>(null);
@@ -37,9 +46,37 @@
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let vault = $state<VaultState>("locked");
+  /**
+   * A password chosen while the vault was locked (or missing): the wheel
+   * holds still and asks for the master password under its cylinder.
+   */
+  let unlock = $state<{
+    id: string;
+    label: string;
+    depth: number;
+    missing: boolean;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
+
+  const unlockLevel = $derived(unlock && intent ? intent.levels[unlock.depth] : undefined);
+
+  /** What the hub says under a password while it can't be copied. */
+  const VAULT_NOTES: Record<VaultState, string | null> = {
+    unlocked: null,
+    locked: "Locked",
+    missing: "No vault",
+    unreadable: "Unreadable",
+  };
+  const vaultNote = $derived(VAULT_NOTES[vault]);
+
   const announcement = $derived.by(() => {
-    const label = intent ? (aimedItem(intent)?.label ?? "") : "";
-    return label && intent?.armed ? `${label}. Choose it again to confirm.` : label;
+    const item = intent ? aimedItem(intent) : null;
+    const label = item?.label ?? "";
+    if (label && intent?.armed) return `${label}. Choose it again to confirm.`;
+    if (item?.type === "password" && vaultNote) return `${label}. ${vaultNote}.`;
+    return label;
   });
 
   /** Use `root` from now on, and fetch its app icons before the wheel opens. */
@@ -70,8 +107,47 @@
   function reset() {
     intent = null;
     pending = null;
+    unlock = null;
     clearTimeout(waitTimer);
     clearTimeout(hoverTimer);
+  }
+
+  /** Copy a password; if the vault is locked or missing, ask about it instead. */
+  async function copyPassword(id: string) {
+    const item = intent ? aimedItem(intent) : null;
+    const depth = intent?.aim.depth ?? 0;
+    try {
+      await copySecret(id);
+      reset();
+    } catch (e) {
+      const error = e as VaultError;
+      if (!intent || (error.kind !== "locked" && error.kind !== "missing")) return;
+      clearTimeout(hoverTimer);
+      unlock = {
+        id,
+        label: item?.id === id ? item.label : "",
+        depth,
+        missing: error.kind === "missing",
+        busy: false,
+        error: null,
+      };
+    }
+  }
+
+  async function submitUnlock(password: string) {
+    if (!unlock) return;
+    unlock.busy = true;
+    unlock.error = null;
+    try {
+      await vaultUnlock(password);
+    } catch (e) {
+      if (unlock) {
+        unlock.busy = false;
+        unlock.error = (e as VaultError).message ?? String(e);
+      }
+      return;
+    }
+    if (unlock) await copyPassword(unlock.id);
   }
 
   function apply(effects: Effect[]) {
@@ -86,6 +162,13 @@
         case "execute":
           reset();
           void execute(effect.id);
+          break;
+        case "copySecret":
+          void copyPassword(effect.id);
+          break;
+        case "copyUsername":
+          reset();
+          void copyUsername(effect.id);
           break;
         case "close":
           reset();
@@ -104,18 +187,30 @@
   }
 
   function onPointerMove(event: PointerEvent) {
+    // While the master password is asked for, the wheel holds still.
+    if (unlock) return;
     if (intent) apply(pointerMove(intent, point(event), performance.now()));
     else place(point(event));
   }
 
   function onClick(event: MouseEvent) {
     if (event.button !== 0) return;
+    if (unlock) {
+      // A click away from the plate puts the question away.
+      if (!(event.target as Element).closest(".plate")) unlock = null;
+      return;
+    }
     if (intent) apply(click(intent, point(event), performance.now()));
     else place(point(event));
   }
 
+  function onContextMenu(event: MouseEvent) {
+    event.preventDefault();
+    if (intent && !unlock) apply(secondary(intent, point(event), performance.now()));
+  }
+
   function onWheel(event: WheelEvent) {
-    if (!intent) return;
+    if (!intent || unlock) return;
     // Lines and pages come from some mice; count them in pixels.
     const unit =
       event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
@@ -125,7 +220,21 @@
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (!intent || !handlesKey(event.key)) return;
+    if (unlock) {
+      // Typing goes to the field; Esc puts the question away.
+      if (event.key === "Escape") {
+        event.preventDefault();
+        unlock = null;
+      }
+      return;
+    }
+    if (!intent) return;
+    if (event.key === "Enter" && event.shiftKey) {
+      event.preventDefault();
+      apply(secondary(intent, null, performance.now()));
+      return;
+    }
+    if (!handlesKey(event.key)) return;
     event.preventDefault();
     apply(key(intent, event.key, performance.now()));
   }
@@ -137,10 +246,11 @@
     if (pending) waitTimer = setTimeout(() => place(null), POINTER_WAIT_MS);
   }
 
-  /** Browser preview: replay `?at=…&moves=…&keys=…` (see preview.ts). */
+  /** Browser preview: replay `?at=…&moves=…&keys=…&vault=…` (see preview.ts). */
   function replayPreview() {
     const script = readPreviewScript(window.location.search);
     if (script.background) document.body.style.background = script.background;
+    if (script.vault) setPreviewVault(script.vault);
     opened(script.at);
     if (!intent) place(script.at ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 });
     let now = performance.now();
@@ -152,7 +262,10 @@
     }
     for (const k of script.keys) {
       if (!intent) return;
-      key(intent, k, now);
+      // Effects that reach Rust (running, copying) play out; the rest
+      // already happened to the intent.
+      const effects = key(intent, k, now).filter((e) => e.type === "copySecret");
+      apply(effects);
     }
   }
 
@@ -164,9 +277,12 @@
       else stops.push(stop);
     };
 
-    void getTree().then((root) => {
+    void onVaultStatus((status) => (vault = status.state)).then(keep);
+
+    void Promise.all([getTree(), vaultStatus()]).then(([root, status]) => {
       if (disposed) return;
       setTree(root);
+      vault = status.state;
       if (!inTauri) {
         replayPreview();
         return;
@@ -189,7 +305,7 @@
   onpointermove={onPointerMove}
   onpointerover={onPointerMove}
   onclick={onClick}
-  oncontextmenu={(e) => e.preventDefault()}
+  oncontextmenu={onContextMenu}
   onwheel={onWheel}
   onkeydown={onKeyDown}
 />
@@ -206,8 +322,24 @@
         hubAimed={aim.depth === depth && aim.zone === "hub" && intent.pointer !== null}
         openSlot={intent.levels[depth + 1]?.openedFrom ?? null}
         confirm={armed?.depth === depth ? (armed.byKey ? "key" : "click") : null}
+        {vaultNote}
       />
     {/each}
+    {#if unlock && unlockLevel}
+      {@const others = intent.levels.filter((level) => level !== unlockLevel)}
+      <UnlockPlate
+        placement={placePlate(unlockLevel.center, unlockLevel.radius, intent.viewport, others)}
+        label={unlock.label}
+        missing={unlock.missing}
+        busy={unlock.busy}
+        error={unlock.error}
+        onsubmit={(password) => void submitUnlock(password)}
+        onsetup={() => {
+          reset();
+          void openSettings(true);
+        }}
+      />
+    {/if}
   {/if}
   <div class="announcer" aria-live="polite">{announcement}</div>
 </div>

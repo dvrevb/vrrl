@@ -7,7 +7,9 @@
 use std::process::Command;
 
 use anyhow::{Context, bail};
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString};
+use objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString,
+};
 use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventTapLocation};
 use objc2_foundation::{NSPoint, NSString};
 use tauri::AppHandle;
@@ -107,6 +109,27 @@ impl Clipboard for MacClipboard {
         if !unsafe { pasteboard.setString_forType(&NSString::from_str(text), NSPasteboardTypeString) } {
             bail!("macOS didn't take the text.");
         }
+        Ok(())
+    }
+
+    /// Kept off other devices (no Universal Clipboard), and marked with the
+    /// nspasteboard.org types clipboard managers take as "don't keep this".
+    fn set_secret(&self, text: &str) -> anyhow::Result<()> {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        // Empties the pasteboard too.
+        pasteboard.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
+        // SAFETY: the type constant is a valid NSString.
+        if !unsafe { pasteboard.setString_forType(&NSString::from_str(text), NSPasteboardTypeString) } {
+            bail!("macOS didn't take the password.");
+        }
+        for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+            pasteboard.setString_forType(&NSString::from_str(""), &NSString::from_str(marker));
+        }
+        Ok(())
+    }
+
+    fn clear(&self) -> anyhow::Result<()> {
+        NSPasteboard::generalPasteboard().clearContents();
         Ok(())
     }
 

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { readSettingsPreview } from "./preview";
+import { asTab, readSettingsPreview } from "./preview";
 
 describe("readSettingsPreview", () => {
   it("defaults to the Wheel tab with nothing set up", () => {
     expect(readSettingsPreview("")).toEqual({
       tab: "wheel",
+      vault: null,
       select: null,
       add: null,
       rename: null,
@@ -18,12 +19,13 @@ describe("readSettingsPreview", () => {
   it("reads every parameter", () => {
     expect(
       readSettingsPreview(
-        "?tab=general&select=websites/github&add=script&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st",
+        "?tab=general&vault=missing&select=websites/github&add=password&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st",
       ),
     ).toEqual({
       tab: "general",
+      vault: "missing",
       select: "websites/github",
-      add: "script",
+      add: "password",
       rename: "Git hub",
       attempt: true,
       problem: true,
@@ -32,15 +34,29 @@ describe("readSettingsPreview", () => {
     });
   });
 
+  it("opens the Vault tab", () => {
+    expect(readSettingsPreview("?tab=vault").tab).toBe("vault");
+  });
+
   it("opens the app picker with an empty search", () => {
     expect(readSettingsPreview("?pick=").pick).toBe("");
   });
 
   it("ignores values it doesn't know", () => {
-    expect(readSettingsPreview("?tab=vault&add=password&mode=magic")).toMatchObject({
+    expect(readSettingsPreview("?tab=passwords&add=rocket&mode=magic&vault=open")).toMatchObject({
       tab: "wheel",
+      vault: null,
       add: null,
       mode: null,
     });
+  });
+});
+
+describe("asTab", () => {
+  it("accepts Settings' tabs only", () => {
+    expect(asTab("vault")).toBe("vault");
+    expect(asTab("general")).toBe("general");
+    expect(asTab("passwords")).toBeNull();
+    expect(asTab(null)).toBeNull();
   });
 });

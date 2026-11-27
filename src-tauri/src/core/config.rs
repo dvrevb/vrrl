@@ -4,7 +4,7 @@
 //! The file is read once at startup and written whenever Settings saves.
 //! Edits made to it by hand while vrrl runs are picked up at the next start.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
@@ -39,6 +39,10 @@ pub struct Settings {
     pub hotkey: Option<String>,
     /// After pasting a snippet, put back the text the clipboard held before.
     pub restore_clipboard: bool,
+    /// How long a copied password stays on the clipboard.
+    pub clipboard_clear_seconds: u32,
+    /// How long the vault stays unlocked without being used.
+    pub vault_lock_minutes: u32,
 }
 
 impl Default for Settings {
@@ -46,9 +50,16 @@ impl Default for Settings {
         Self {
             hotkey: None,
             restore_clipboard: true,
+            clipboard_clear_seconds: 20,
+            vault_lock_minutes: 15,
         }
     }
 }
+
+/// The values `clipboard_clear_seconds` may take.
+pub const CLEAR_SECONDS: std::ops::RangeInclusive<u32> = 5..=600;
+/// The values `vault_lock_minutes` may take.
+pub const LOCK_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 
 /// Something to fix before a config can be saved.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -66,6 +77,10 @@ pub struct Rules<'a> {
     pub os: Os,
     pub shells: &'a [Shell],
     pub system_actions: &'a [SystemAction],
+    /// The password refs that will have a password once saved, when that
+    /// can be known (the vault is unlocked). Password items outside it need
+    /// one entered.
+    pub secrets: Option<&'a BTreeSet<String>>,
 }
 
 /// Read a config file's text, migrating older layouts.
@@ -105,8 +120,42 @@ pub fn validate(config: &Config, rules: &Rules) -> Vec<Problem> {
             message,
         });
     }
+    let settings = &config.settings;
+    if !CLEAR_SECONDS.contains(&settings.clipboard_clear_seconds) {
+        problems.push(Problem {
+            item_id: None,
+            field: "clipboardClearSeconds",
+            message: format!(
+                "Enter a number of seconds from {} to {}.",
+                CLEAR_SECONDS.start(),
+                CLEAR_SECONDS.end()
+            ),
+        });
+    }
+    if !LOCK_MINUTES.contains(&settings.vault_lock_minutes) {
+        problems.push(Problem {
+            item_id: None,
+            field: "vaultLockMinutes",
+            message: format!(
+                "Enter a number of minutes from {} to {}.",
+                LOCK_MINUTES.start(),
+                LOCK_MINUTES.end()
+            ),
+        });
+    }
     check_items(&config.root, true, rules, &mut problems);
     problems
+}
+
+/// Every password ref in the tree, on every system.
+pub fn secret_refs(root: &Item) -> BTreeSet<String> {
+    let mut refs = BTreeSet::new();
+    root.walk(&mut |item| {
+        if let ItemKind::Password { secret_ref, .. } = &item.kind {
+            refs.insert(secret_ref.clone());
+        }
+    });
+    refs
 }
 
 /// Problems that make a tree unusable at all, whatever the platform.
@@ -241,6 +290,8 @@ fn check_items(item: &Item, is_root: bool, rules: &Rules, problems: &mut Vec<Pro
         ItemKind::Password { secret_ref, .. } => {
             if secret_ref.trim().is_empty() {
                 problem("secretRef", "This password isn't linked to the vault.".to_owned());
+            } else if rules.secrets.is_some_and(|secrets| !secrets.contains(secret_ref)) {
+                problem("secret", "Enter the password.".to_owned());
             }
         }
     }
@@ -397,7 +448,18 @@ mod tests {
             os: OS,
             shells: SHELLS,
             system_actions: ACTIONS,
+            secrets: None,
         }
+    }
+
+    fn password(id: &str, secret_ref: &str) -> Item {
+        item(
+            id,
+            ItemKind::Password {
+                username: None,
+                secret_ref: secret_ref.into(),
+            },
+        )
     }
 
     fn path() -> PathBuf {
@@ -639,6 +701,60 @@ mod tests {
         let mut config = config_with(Vec::new());
         config.settings.hotkey = Some("Shift+K".into());
         assert_eq!(problems(&config), [(None, "hotkey")]);
+    }
+
+    #[test]
+    fn settings_saved_before_the_vault_get_its_timers() {
+        let text = json!({
+            "version": 1,
+            "settings": { "hotkey": null, "restoreClipboard": false },
+            "root": { "id": "root", "label": "vrrl", "type": "group", "children": [] }
+        });
+        let settings = parse(&text.to_string()).expect("parses").settings;
+        assert_eq!(settings.clipboard_clear_seconds, 20);
+        assert_eq!(settings.vault_lock_minutes, 15);
+        assert!(!settings.restore_clipboard);
+    }
+
+    #[test]
+    fn the_vault_timers_stay_in_range() {
+        let mut config = config_with(Vec::new());
+        config.settings.clipboard_clear_seconds = 4;
+        config.settings.vault_lock_minutes = 0;
+        assert_eq!(problems(&config), [(None, "clipboardClearSeconds"), (None, "vaultLockMinutes")]);
+        config.settings.clipboard_clear_seconds = 600;
+        config.settings.vault_lock_minutes = 1440;
+        assert!(problems(&config).is_empty());
+        config.settings.clipboard_clear_seconds = 601;
+        config.settings.vault_lock_minutes = 1441;
+        assert_eq!(problems(&config).len(), 2);
+    }
+
+    #[test]
+    fn a_password_needs_one_once_the_vault_can_tell() {
+        let config = config_with(vec![password("bank", "r1"), password("router", "r2")]);
+        // Locked: nothing to go by.
+        assert!(problems(&config).is_empty());
+        let stored = BTreeSet::from(["r1".to_owned()]);
+        let found: Vec<_> = validate(
+            &config,
+            &Rules {
+                secrets: Some(&stored),
+                ..rules()
+            },
+        )
+        .into_iter()
+        .map(|p| (p.item_id, p.field, p.message))
+        .collect();
+        assert_eq!(found, [(Some("router".to_owned()), "secret", "Enter the password.".to_owned())]);
+    }
+
+    #[test]
+    fn collects_password_refs_from_every_system() {
+        let mut mac = password("mac", "r-mac");
+        mac.platforms = vec![Os::Macos];
+        let root = group("root", vec![password("a", "r1"), group("g", vec![mac, site("s", "https://x.example")])]);
+        assert_eq!(secret_refs(&root), BTreeSet::from(["r1".to_owned(), "r-mac".to_owned()]));
     }
 
     #[test]

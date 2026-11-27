@@ -1,9 +1,10 @@
 <script lang="ts">
   // The form for one item. It edits the draft in place; nothing is saved
   // until Save changes. Keyed by item, so switching items starts afresh.
-  import { tick } from "svelte";
-  import type { InstalledApp, Item, Os, PlatformInfo, Shell, SystemAction } from "../shared/types";
-  import { pickPath } from "../shared/api";
+  import { tick, untrack } from "svelte";
+  import type { InstalledApp, Item, Os, PlatformInfo, Shell, SystemAction, VaultStatus } from "../shared/types";
+  import { pickPath, vaultReveal, vaultUnlock } from "../shared/api";
+  import { messageOf } from "./vault";
   import { showsOn } from "../shared/items";
   import { MAX_CHAMBERS } from "../wheel/geometry";
   import AppPicker from "./AppPicker.svelte";
@@ -36,6 +37,13 @@
     focusName: boolean;
     /** Browser preview: open the app picker with this search typed. */
     pickerSearch?: string | null;
+    vault: VaultStatus;
+    /** A password item's new password, typed but not saved yet. */
+    secret?: string;
+    /** Set (or with null, drop) the new password; it's saved with Save changes. */
+    onsecret: (value: string | null) => void;
+    /** Show the Vault tab. */
+    onopenvault: () => void;
   }
 
   let {
@@ -50,6 +58,10 @@
     ondelete,
     focusName,
     pickerSearch = null,
+    vault,
+    secret,
+    onsecret,
+    onopenvault,
   }: Props = $props();
 
   const os = $derived(info.os);
@@ -147,6 +159,61 @@
     pickedName = app.name;
     item.path = app.path;
     ontouch("path");
+  }
+
+  // A password item's password. The stored one is fetched only when asked
+  // to show it, and forgotten when the vault locks.
+  const stored = $derived(item.type === "password" && vault.stored.includes(item.secretRef));
+  let shown = $state(false);
+  let revealed = $state<string | null>(null);
+  let secretNote = $state<string | null>(null);
+  let unlocking = $state(false);
+  let unlockError = $state<string | null>(null);
+  let masterInput: HTMLInputElement | undefined = $state();
+
+  $effect(() => {
+    if (vault.state !== "unlocked") {
+      untrack(() => {
+        shown = false;
+        revealed = null;
+      });
+    }
+  });
+
+  async function toggleShown() {
+    if (item.type !== "password") return;
+    secretNote = null;
+    if (shown) {
+      shown = false;
+      revealed = null;
+      return;
+    }
+    if (secret === undefined && stored) {
+      try {
+        revealed = await vaultReveal(item.secretRef);
+      } catch (e) {
+        secretNote = messageOf(e);
+        return;
+      }
+    }
+    shown = true;
+  }
+
+  async function unlockHere() {
+    const password = masterInput?.value ?? "";
+    if (!masterInput || !password || unlocking) return;
+    masterInput.value = "";
+    unlocking = true;
+    unlockError = null;
+    try {
+      await vaultUnlock(password);
+    } catch (e) {
+      unlockError = messageOf(e);
+      await tick();
+      masterInput?.focus();
+    } finally {
+      unlocking = false;
+    }
   }
 
   /** A file or folder chosen with Browse…: fill the field, and name the item if it has no name. */
@@ -454,9 +521,99 @@
       </div>
     {:else if item.type === "password"}
       <div class="field">
-        <span class="label">Password</span>
-        <p class="static">Kept in vrrl's vault, never in this file.</p>
+        <label for="field-username">User name</label>
+        <div>
+          <input
+            id="field-username"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            value={item.username ?? ""}
+            oninput={(e) => setOptional("username", e.currentTarget.value)}
+            aria-describedby="field-username-note"
+          />
+          {@render note("username", "Right-click the chamber on the wheel to copy it.")}
+        </div>
       </div>
+      {#if vault.state === "unlocked"}
+        <div class="field">
+          <label for="field-secret">Password</label>
+          <div>
+            <div class="with-buttons">
+              <input
+                id="field-secret"
+                class="short"
+                type={shown ? "text" : "password"}
+                spellcheck="false"
+                autocomplete="new-password"
+                placeholder={stored ? "Stored in the vault" : ""}
+                value={secret ?? (shown ? (revealed ?? "") : "")}
+                oninput={(e) => {
+                  // Typing replaces the stored password; it doesn't come back if the field is emptied.
+                  revealed = null;
+                  onsecret(e.currentTarget.value === "" ? null : e.currentTarget.value);
+                }}
+                onblur={() => ontouch("secret")}
+                aria-invalid={invalid("secret")}
+                aria-describedby="field-secret-note"
+              />
+              <button type="button" class="button" onclick={() => void toggleShown()} disabled={!stored && secret === undefined}>
+                {shown ? "Hide" : "Show"}
+              </button>
+            </div>
+            {#if problem("secret") || secretNote}
+              <p class="note problem" id="field-secret-note">{problem("secret") ?? secretNote}</p>
+            {:else if secret !== undefined}
+              <p class="note" id="field-secret-note">The new password goes into the vault when you save changes.</p>
+            {:else}
+              <p class="note" id="field-secret-note">Kept encrypted in the vault, never in the config file.</p>
+            {/if}
+          </div>
+        </div>
+      {:else if vault.state === "locked"}
+        <div class="field">
+          <span class="label">Password</span>
+          <div>
+            <div class="with-buttons">
+              <input
+                type="password"
+                class="short"
+                bind:this={masterInput}
+                placeholder="Master password"
+                aria-label="Master password"
+                autocomplete="current-password"
+                disabled={unlocking}
+                onkeydown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  void unlockHere();
+                }}
+                aria-describedby="field-master-note"
+              />
+              <button type="button" class="button" disabled={unlocking} onclick={() => void unlockHere()}>
+                {unlocking ? "Unlocking…" : "Unlock"}
+              </button>
+            </div>
+            <p class="note" class:problem={!!unlockError} id="field-master-note">
+              {unlockError ?? "The vault is locked. Unlock it to set or see this password."}
+            </p>
+          </div>
+        </div>
+      {:else}
+        <div class="field">
+          <span class="label">Password</span>
+          <div>
+            <p class="static">
+              {vault.state === "missing"
+                ? "Passwords are kept in the vault, which isn't set up yet."
+                : "vrrl can't read its vault file."}
+            </p>
+            <button type="button" class="button vault-link" onclick={onopenvault}>
+              {vault.state === "missing" ? "Set up the vault" : "Go to the Vault tab"}
+            </button>
+          </div>
+        </div>
+      {/if}
     {:else if item.type === "group"}
       <div class="field">
         <span class="label">Contents</span>
@@ -555,6 +712,11 @@
     min-width: 0;
   }
 
+  /* A password and its one short button stay on a line. */
+  .with-buttons input.short {
+    flex-basis: 140px;
+  }
+
   .command {
     display: block;
     margin: 4px 0;
@@ -600,6 +762,10 @@
 
   .static {
     padding-top: 6px;
+  }
+
+  .vault-link {
+    margin-top: 8px;
   }
 
   .actions {

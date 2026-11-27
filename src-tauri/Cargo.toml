@@ -15,8 +15,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# The vault: AES-256-GCM sealed with an Argon2id key (see core/vault.rs).
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
 anyhow = "1.0.105"
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.23.1"
+getrandom = "0.4"
 log = "0.4.35"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +31,14 @@ tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-log = "2.10.2"
 tauri-plugin-single-instance = "2.5.5"
+zeroize = { version = "1.9", features = ["serde"] }
+
+# Unoptimized, Argon2 takes seconds to unlock the vault in debug builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 # Size first: see https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -48,10 +60,12 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_Environment",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Power",
     "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Shutdown",
     "Win32_System_Threading",
     "Win32_System_Variant",
@@ -72,6 +86,7 @@ futures-util = "0.3.34"
 x11rb = { version = "0.13", features = ["xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-core-graphics = "0.3"

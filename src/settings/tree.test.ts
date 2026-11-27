@@ -15,9 +15,11 @@ import {
   moveItem,
   newId,
   newItem,
+  newSecretRef,
   normalizeTree,
   normalizeUrl,
   removeItem,
+  secretRefs,
   setPlatforms,
   shift,
   stableJson,
@@ -169,6 +171,30 @@ describe("newItem", () => {
     const info = { ...fixturePlatformInfo, systemActions: ["mute" as const] };
     expect(newItem("system", "s", info)).toMatchObject({ action: "mute" });
   });
+
+  it("links a new password to a ref of its own", () => {
+    const a = newItem("password", "a", fixturePlatformInfo);
+    const b = newItem("password", "b", fixturePlatformInfo);
+    expect(a).toMatchObject({ type: "password", label: "" });
+    expect(a.type === "password" && b.type === "password" && a.secretRef !== b.secretRef).toBe(true);
+  });
+});
+
+describe("newSecretRef", () => {
+  it("is 64 random bits in hex", () => {
+    expect(newSecretRef((bytes) => bytes.fill(0xab))).toBe("secret-abababababababab");
+    expect(newSecretRef()).toMatch(/^secret-[0-9a-f]{16}$/);
+  });
+});
+
+describe("secretRefs", () => {
+  it("collects password refs at every depth and for every system", () => {
+    const root = group("root", [
+      { type: "password", id: "p1", label: "Bank", secretRef: "r1" },
+      group("g", [{ type: "password", id: "p2", label: "Mac", secretRef: "r2", platforms: ["macos"] }, leaf("x")]),
+    ]);
+    expect(secretRefs(root)).toEqual(new Set(["r1", "r2"]));
+  });
 });
 
 describe("labelFromPath", () => {
@@ -287,11 +313,15 @@ describe("normalizeTree", () => {
       { type: "website", id: "w", label: " Docs ", url: " https://example.com ", browser: " " },
       { type: "app", id: "a", label: "App", path: " C:\\app.exe ", args: ["--new", " ", ""], cwd: "" },
       { type: "path", id: "p", label: "P", path: "~", icon: "", platforms: [] },
+      { type: "password", id: "k", label: "Bank", username: " ada ", secretRef: "r1" },
+      { type: "password", id: "n", label: "Router", username: " ", secretRef: "r2" },
     ]);
     expect(normalizeTree(root).children).toEqual([
       { type: "website", id: "w", label: "Docs", url: "https://example.com" },
       { type: "app", id: "a", label: "App", path: "C:\\app.exe", args: ["--new"] },
       { type: "path", id: "p", label: "P", path: "~" },
+      { type: "password", id: "k", label: "Bank", username: "ada", secretRef: "r1" },
+      { type: "password", id: "n", label: "Router", secretRef: "r2" },
     ]);
   });
 

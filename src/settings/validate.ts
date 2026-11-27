@@ -39,11 +39,43 @@ function hasScheme(url: string): boolean {
 
 const blank = (value: string | undefined) => !value?.trim();
 
-export function validateConfig(settings: Settings, root: GroupItem, info: PlatformInfo): Problem[] {
+/** What `clipboardClearSeconds` may be (`CLEAR_SECONDS` in core/config.rs). */
+export const CLEAR_SECONDS = { min: 5, max: 600 };
+/** What `vaultLockMinutes` may be (`LOCK_MINUTES` in core/config.rs). */
+export const LOCK_MINUTES = { min: 1, max: 1440 };
+
+const inRange = (value: number, range: { min: number; max: number }) =>
+  Number.isInteger(value) && value >= range.min && value <= range.max;
+
+/**
+ * Everything that stops the config from being saved. `secrets` holds the
+ * password refs that will have a password once saved, when that can be
+ * known (the vault is unlocked); password items outside it need one.
+ */
+export function validateConfig(
+  settings: Settings,
+  root: GroupItem,
+  info: PlatformInfo,
+  secrets: ReadonlySet<string> | null = null,
+): Problem[] {
   const problems: Problem[] = [];
   if (settings.hotkey !== null) {
     const message = hotkeyProblem(settings.hotkey, info.modifierLabels);
     if (message) problems.push({ itemId: null, field: "hotkey", message });
+  }
+  if (!inRange(settings.clipboardClearSeconds, CLEAR_SECONDS)) {
+    problems.push({
+      itemId: null,
+      field: "clipboardClearSeconds",
+      message: `Enter a number of seconds from ${CLEAR_SECONDS.min} to ${CLEAR_SECONDS.max}.`,
+    });
+  }
+  if (!inRange(settings.vaultLockMinutes, LOCK_MINUTES)) {
+    problems.push({
+      itemId: null,
+      field: "vaultLockMinutes",
+      message: `Enter a number of minutes from ${LOCK_MINUTES.min} to ${LOCK_MINUTES.max}.`,
+    });
   }
   const check = (item: Item, isRoot: boolean) => {
     // Items for other systems are checked there.
@@ -94,6 +126,7 @@ export function validateConfig(settings: Settings, root: GroupItem, info: Platfo
         break;
       case "password":
         if (blank(item.secretRef)) problem("secretRef", "This password isn't linked to the vault.");
+        else if (secrets && !secrets.has(item.secretRef)) problem("secret", "Enter the password.");
         break;
     }
   };

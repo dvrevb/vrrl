@@ -46,7 +46,7 @@
     onadd,
   }: Props = $props();
 
-  const ADDABLE: AddableType[] = ["website", "app", "path", "script", "snippet", "system", "group"];
+  const ADDABLE: AddableType[] = ["website", "app", "path", "script", "snippet", "password", "system", "group"];
 
   interface Row {
     item: Item;

@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { GroupItem, Item, Settings } from "../shared/types";
-import { fixturePlatformInfo as info } from "../shared/fixtures";
+import { fixturePlatformInfo as info, fixtureSettings as settings } from "../shared/fixtures";
 import { hotkeyProblem, validateConfig } from "./validate";
 
 const root = (children: Item[]): GroupItem => ({ type: "group", id: "root", label: "vrrl", children });
-const settings: Settings = { hotkey: null, restoreClipboard: true };
 const found = (children: Item[], s: Settings = settings) =>
   validateConfig(s, root(children), info).map((p) => [p.itemId, p.field]);
 
@@ -112,6 +111,29 @@ describe("validateConfig", () => {
   it("checks the shortcut setting", () => {
     expect(found([], { ...settings, hotkey: "Shift+K" })).toEqual([[null, "hotkey"]]);
     expect(found([], { ...settings, hotkey: "Ctrl+Alt+K" })).toEqual([]);
+  });
+
+  it("keeps the vault's timers in range, as whole numbers", () => {
+    expect(found([], { ...settings, clipboardClearSeconds: 4, vaultLockMinutes: 0 })).toEqual([
+      [null, "clipboardClearSeconds"],
+      [null, "vaultLockMinutes"],
+    ]);
+    expect(found([], { ...settings, clipboardClearSeconds: 600, vaultLockMinutes: 1440 })).toEqual([]);
+    expect(found([], { ...settings, clipboardClearSeconds: 601, vaultLockMinutes: 1441 })).toHaveLength(2);
+    // An emptied number field.
+    const emptied = { ...settings, clipboardClearSeconds: null as unknown as number, vaultLockMinutes: 2.5 };
+    expect(found([], emptied)).toHaveLength(2);
+  });
+
+  it("needs a password once the vault can tell which are stored", () => {
+    const items: Item[] = [
+      { type: "password", id: "bank", label: "Bank", secretRef: "r1" },
+      { type: "password", id: "router", label: "Router", secretRef: "r2" },
+    ];
+    // Locked: nothing to go by.
+    expect(found(items)).toEqual([]);
+    const problems = validateConfig(settings, root(items), info, new Set(["r1"]));
+    expect(problems).toEqual([{ itemId: "router", field: "secret", message: "Enter the password." }]);
   });
 });
 

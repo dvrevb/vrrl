@@ -13,6 +13,7 @@ import {
   openWheel,
   pointerMove,
   scrollWheel,
+  secondary,
   tick,
 } from "./intent";
 
@@ -570,5 +571,40 @@ describe("confirming", () => {
     key(s, "ArrowRight", 100);
     key(s, "ArrowLeft", 200);
     expect(key(s, "Enter", 300)).toEqual([]);
+  });
+});
+
+describe("passwords", () => {
+  // 0: a password with a user name, 1: one without, 2: a leaf.
+  const vault = group("root", [
+    { type: "password", id: "bank", label: "Bank", username: "ada", secretRef: "r1" },
+    { type: "password", id: "router", label: "Router", username: "  ", secretRef: "r2" },
+    leaf("x"),
+  ]);
+  const openVault = () => openWheel(vault, center, viewport);
+  const at = (s: Intent, slot: number) => toward(center, slot, s.levels[0]!.chambers, 100);
+
+  it("copies a password on click or key, through Rust", () => {
+    expect(click(openVault(), at(openVault(), 0), 0)).toEqual([{ type: "copySecret", id: "bank" }]);
+    expect(key(openVault(), "2", 0)).toEqual([{ type: "copySecret", id: "router" }]);
+  });
+
+  it("copies the user name on a right-click", () => {
+    const s = openVault();
+    expect(secondary(s, at(s, 0), 0)).toEqual([{ type: "copyUsername", id: "bank" }]);
+    expect(s.aim).toEqual({ depth: 0, zone: "slot", slot: 0 });
+  });
+
+  it("copies the aimed password's user name with Shift+Enter", () => {
+    const s = openVault();
+    key(s, "ArrowRight", 0);
+    expect(secondary(s, null, 100)).toEqual([{ type: "copyUsername", id: "bank" }]);
+  });
+
+  it("does nothing else on a right-click", () => {
+    const s = openVault();
+    expect(secondary(s, at(s, 1), 0)).toEqual([]);
+    expect(secondary(s, at(s, 2), 0)).toEqual([]);
+    expect(secondary(s, null, 0)).toEqual([]);
   });
 });

@@ -264,9 +264,34 @@ pub trait Clipboard: Send + Sync {
 
     fn set_text(&self, text: &str) -> anyhow::Result<()>;
 
+    /// Put a password on the clipboard, asking clipboard history, cloud
+    /// clipboards and clipboard managers to leave it out where the platform
+    /// has a way to.
+    fn set_secret(&self, text: &str) -> anyhow::Result<()>;
+
+    /// Empty the clipboard.
+    fn clear(&self) -> anyhow::Result<()>;
+
     /// A number that changes whenever anything writes to the clipboard, on
     /// platforms that keep one.
     fn change_marker(&self) -> Option<u64>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionEvent {
+    /// The user locked the computer, or switched to another user.
+    Locked,
+    /// The computer is about to sleep or hibernate.
+    Sleeping,
+}
+
+pub type SessionFn = Arc<dyn Fn(SessionEvent) + Send + Sync + 'static>;
+
+/// The user's session, which the vault locks with.
+pub trait SessionWatcher: Send + Sync {
+    /// Call `on_event` from now on whenever the session locks or the
+    /// computer goes to sleep. Called once, at startup.
+    fn watch(&self, on_event: SessionFn) -> anyhow::Result<()>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,18 +313,30 @@ pub trait Notifier: Send + Sync {
     fn notify(&self, app: &AppHandle, title: &str, body: &str) -> anyhow::Result<()>;
 }
 
-/// The files vrrl keeps: its config, and later the vault.
+/// The files vrrl keeps: its config and the vault.
 pub trait Storage: Send + Sync {
-    /// The file's contents, or `None` if it doesn't exist.
-    fn read(&self, path: &Path) -> io::Result<Option<String>>;
+    /// The file's bytes, or `None` if it doesn't exist.
+    fn read_bytes(&self, path: &Path) -> io::Result<Option<Vec<u8>>>;
 
     /// Replace the file's contents so that a crash leaves either the old or
     /// the new contents, never a mix. Creates the parent folder if needed.
     /// Only the current user may read the result.
-    fn write_atomic(&self, path: &Path, contents: &str) -> io::Result<()>;
+    fn write_bytes_atomic(&self, path: &Path, contents: &[u8]) -> io::Result<()>;
 
     /// Rename a file, replacing `to` if it exists.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// The file's text, or `None` if it doesn't exist.
+    fn read(&self, path: &Path) -> io::Result<Option<String>> {
+        self.read_bytes(path)?
+            .map(|bytes| String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)))
+            .transpose()
+    }
+
+    /// `write_bytes_atomic` for text.
+    fn write_atomic(&self, path: &Path, contents: &str) -> io::Result<()> {
+        self.write_bytes_atomic(path, contents.as_bytes())
+    }
 }
 
 /// Everything the rest of the app needs from the OS.
@@ -324,6 +361,7 @@ pub struct Platform {
     pub clipboard: Box<dyn Clipboard>,
     pub input: Box<dyn Input>,
     pub notifier: Box<dyn Notifier>,
+    pub session_watcher: Box<dyn SessionWatcher>,
 }
 
 impl Platform {

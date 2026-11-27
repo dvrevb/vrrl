@@ -4,18 +4,24 @@
 //   /?at=400,300&moves=400,200;420,120&keys=ArrowRight&bg=%23ffffff
 //
 // Each move is followed by enough simulated time for sub-wheels to open.
+// `vault=missing|locked|unlocked|unreadable` sets the pretend vault (locked
+// by default); choosing a password with a key then shows what it does.
 
-import type { Point } from "../shared/types";
+import type { Point, VaultState } from "../shared/types";
 
 export interface PreviewScript {
   at: Point | null;
   moves: Point[];
   keys: string[];
   background: string | null;
+  vault: VaultState | null;
 }
+
+const VAULT_STATES = new Set(["missing", "locked", "unlocked", "unreadable"]);
 
 export function readPreviewScript(search: string): PreviewScript {
   const params = new URLSearchParams(search);
+  const vault = params.get("vault");
   return {
     at: parsePoint(params.get("at")),
     moves: (params.get("moves") ?? "")
@@ -24,6 +30,7 @@ export function readPreviewScript(search: string): PreviewScript {
       .filter((p): p is Point => p !== null),
     keys: (params.get("keys") ?? "").split(",").filter((k) => k.length > 0),
     background: params.get("bg"),
+    vault: vault && VAULT_STATES.has(vault) ? (vault as VaultState) : null,
   };
 }
 

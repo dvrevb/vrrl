@@ -324,6 +324,7 @@ mod tests {
             os: Os::Windows,
             shells: &[Shell::Powershell],
             system_actions: &SystemAction::ALL,
+            secrets: None,
         };
         let found = validate(&default_config(&machine()), &rules);
         assert!(found.is_empty(), "{found:?}");

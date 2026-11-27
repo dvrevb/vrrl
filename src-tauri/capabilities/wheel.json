@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "wheel",
-  "description": "The wheel overlay: hear when it opens and closes, read the item tree and app icons, run an item, close itself, open Settings.",
+  "description": "The wheel overlay: hear when it opens and closes, read the item tree and app icons, run an item, copy a password or user name (never reading the password itself), unlock the vault, close itself, open Settings.",
   "windows": ["wheel"],
   "permissions": [
     "core:event:allow-listen",
@@ -10,6 +10,10 @@
     "allow-get-tree",
     "allow-app-icon",
     "allow-execute",
+    "allow-copy-secret",
+    "allow-copy-username",
+    "allow-vault-status",
+    "allow-vault-unlock",
     "allow-hide-wheel",
     "allow-open-settings"
   ]

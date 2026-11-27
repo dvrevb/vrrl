@@ -1,10 +1,10 @@
 //! Telling whether the clipboard still holds what vrrl put there, so vrrl
-//! never overwrites something the user copied in the meantime.
+//! never overwrites or clears something the user copied in the meantime.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Mutex, OnceLock};
 
-use crate::platform::Clipboard;
+use crate::platform::{Clipboard, lock};
 
 /// What the clipboard looked like right after vrrl wrote to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,14 +41,68 @@ impl Mark {
     }
 }
 
+/// Keyed per run, so the hash kept for a copied password can't be looked up
+/// in a precomputed table.
 fn hash(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+    static KEYS: OnceLock<RandomState> = OnceLock::new();
+    KEYS.get_or_init(RandomState::new).hash_one(text)
+}
+
+/// The password vrrl last put on the clipboard, which it clears again after
+/// a while, when the vault locks, and when vrrl quits. Whatever the user
+/// copied since is left alone.
+#[derive(Default)]
+pub struct SecretClip {
+    pending: Mutex<Option<(u64, Mark)>>,
+    copies: Mutex<u64>,
+}
+
+impl SecretClip {
+    /// Put `secret` on the clipboard. Returns the copy's number for `expire`.
+    pub fn copy(&self, clipboard: &dyn Clipboard, secret: &str) -> anyhow::Result<u64> {
+        clipboard.set_secret(secret)?;
+        let mark = Mark::of(clipboard, secret);
+        let mut copies = lock(&self.copies);
+        *copies += 1;
+        *lock(&self.pending) = Some((*copies, mark));
+        Ok(*copies)
+    }
+
+    /// Time's up for copy number `copy`: clear it if it's still the last
+    /// password copied and still on the clipboard. Returns whether it cleared.
+    pub fn expire(&self, clipboard: &dyn Clipboard, copy: u64) -> bool {
+        let mut pending = lock(&self.pending);
+        match *pending {
+            Some((number, _)) if number == copy => clear(clipboard, pending.take()),
+            _ => false,
+        }
+    }
+
+    /// Clear the last copied password now, if it's still on the clipboard.
+    pub fn clear_now(&self, clipboard: &dyn Clipboard) -> bool {
+        let taken = lock(&self.pending).take();
+        clear(clipboard, taken)
+    }
+}
+
+fn clear(clipboard: &dyn Clipboard, pending: Option<(u64, Mark)>) -> bool {
+    let Some((_, mark)) = pending else { return false };
+    if !mark.still_there(clipboard) {
+        return false;
+    }
+    match clipboard.clear() {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("Couldn't clear the copied password from the clipboard: {e:#}");
+            false
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
     use super::*;
     use crate::platform::fake::FakeClipboard;
 
@@ -90,5 +144,57 @@ mod tests {
         let mark = Mark::of(&clipboard, "snippet");
         *crate::platform::lock(&clipboard.text) = None;
         assert!(!mark.still_there(&clipboard));
+    }
+
+    #[test]
+    fn a_copied_password_goes_on_as_a_secret() {
+        let clipboard = FakeClipboard::with_marker();
+        SecretClip::default().copy(&clipboard, "hunter2").expect("copies");
+        assert_eq!(lock(&clipboard.text).as_deref(), Some("hunter2"));
+        assert!(clipboard.secret.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn clears_the_password_when_its_time_is_up() {
+        for clipboard in [FakeClipboard::with_marker(), FakeClipboard::without_marker()] {
+            let clip = SecretClip::default();
+            let copy = clip.copy(&clipboard, "hunter2").expect("copies");
+            assert!(clip.expire(&clipboard, copy));
+            assert_eq!(*lock(&clipboard.text), None);
+        }
+    }
+
+    #[test]
+    fn leaves_what_the_user_copied_since() {
+        for clipboard in [FakeClipboard::with_marker(), FakeClipboard::without_marker()] {
+            let clip = SecretClip::default();
+            let copy = clip.copy(&clipboard, "hunter2").expect("copies");
+            clipboard.set_text("a link").expect("writes");
+            assert!(!clip.expire(&clipboard, copy));
+            assert_eq!(lock(&clipboard.text).as_deref(), Some("a link"));
+        }
+    }
+
+    #[test]
+    fn an_earlier_copys_timer_leaves_a_later_password_for_its_own() {
+        let clipboard = FakeClipboard::with_marker();
+        let clip = SecretClip::default();
+        let first = clip.copy(&clipboard, "hunter2").expect("copies");
+        let second = clip.copy(&clipboard, "admin1").expect("copies");
+        assert!(!clip.expire(&clipboard, first));
+        assert_eq!(lock(&clipboard.text).as_deref(), Some("admin1"));
+        assert!(clip.expire(&clipboard, second));
+        assert_eq!(*lock(&clipboard.text), None);
+    }
+
+    #[test]
+    fn clears_now_on_lock_but_only_once() {
+        let clipboard = FakeClipboard::with_marker();
+        let clip = SecretClip::default();
+        let copy = clip.copy(&clipboard, "hunter2").expect("copies");
+        assert!(clip.clear_now(&clipboard));
+        assert_eq!(*lock(&clipboard.text), None);
+        assert!(!clip.expire(&clipboard, copy));
+        assert!(!clip.clear_now(&clipboard));
     }
 }

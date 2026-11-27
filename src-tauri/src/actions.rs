@@ -47,7 +47,7 @@ fn run(app: &AppHandle, item: &Item, restore_clipboard: bool) {
     }
 }
 
-fn notify(app: &AppHandle, title: &str, body: &str) {
+pub fn notify(app: &AppHandle, title: &str, body: &str) {
     if let Err(e) = app.state::<Platform>().notifier.notify(app, title, body) {
         log::warn!("Couldn't show a notification ({title}: {body}): {e:#}");
     }

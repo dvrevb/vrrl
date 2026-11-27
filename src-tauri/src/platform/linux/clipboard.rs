@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use arboard::SetExtLinux;
 use ashpd::zbus;
 use ashpd::zbus::zvariant::Value;
 use tauri::AppHandle;
@@ -45,6 +46,16 @@ impl Clipboard for LinuxClipboard {
 
     fn set_text(&self, text: &str) -> anyhow::Result<()> {
         self.with(|c| c.set_text(text))
+    }
+
+    /// With `x-kde-passwordManagerHint: secret`, which Klipper and other
+    /// clipboard managers take as "don't keep this".
+    fn set_secret(&self, text: &str) -> anyhow::Result<()> {
+        self.with(|c| c.set().exclude_from_history().text(text))
+    }
+
+    fn clear(&self) -> anyhow::Result<()> {
+        self.with(arboard::Clipboard::clear)
     }
 
     fn change_marker(&self) -> Option<u64> {

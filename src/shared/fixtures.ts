@@ -1,4 +1,4 @@
-import type { GroupItem, InstalledApp, Item, PlatformInfo, SystemAction } from "./types";
+import type { GroupItem, InstalledApp, Item, PlatformInfo, Settings, SystemAction, VaultStatus } from "./types";
 
 const ALL_ACTIONS: SystemAction[] = [
   "lock",
@@ -40,6 +40,25 @@ export const fixturePlatformInfo: PlatformInfo = {
 
 /** Where the browser preview pretends config.json lives. */
 export const fixtureConfigPath = "C:\\Users\\you\\AppData\\Roaming\\com.vrrl.launcher\\config.json";
+
+/** The defaults, as `Settings::default()` in core/config.rs. */
+export const fixtureSettings: Settings = {
+  hotkey: null,
+  restoreClipboard: true,
+  clipboardClearSeconds: 20,
+  vaultLockMinutes: 15,
+};
+
+/** The browser preview's vault: locked, holding the fixture tree's passwords. */
+export const fixtureVault: { status: VaultStatus; secrets: Record<string, string> } = {
+  status: {
+    state: "locked",
+    stored: [],
+    problem: null,
+    path: "C:\\Users\\you\\AppData\\Roaming\\com.vrrl.launcher\\vault.bin",
+  },
+  secrets: { r1: "correct horse battery staple", r2: "admin" },
+};
 
 const appsFolder = (id: string) => `shell:AppsFolder\\${id}`;
 
