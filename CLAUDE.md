@@ -13,7 +13,7 @@ Frontend (repo root):
 - `npm test`: Vitest. Single test: `npx vitest run src/wheel/placement.test.ts -t "uses the cursor"`.
 - `npm run check`: svelte-check (type-check).
 - `npm run build`: builds the frontend into `dist/` (two pages, wheel and settings).
-- `npm run dev` alone: renders the UI in a normal browser using fixture data (see `src/shared/api.ts`). Use it for screenshots.
+- `npm run dev` alone: renders the UI in a normal browser using fixture data (see `src/shared/api.ts`). Use it for screenshots. The wheel page replays a scripted state from the URL, e.g. `/?at=640,400&moves=553,450;400,478&keys=ArrowRight&bg=%23e8e8e8` (see `src/wheel/preview.ts`).
 
 Rust (Windows host):
 - `cargo test --manifest-path ./src-tauri/Cargo.toml`. Single test: append a name filter, e.g. `cli::tests::last_recognised_argument_wins`.
@@ -27,7 +27,7 @@ Linux code doesn't compile on Windows. After touching `src-tauri/src/platform/li
 macOS code isn't compiled anywhere until it's built on a real Mac.
 
 Boundary checks (both must return nothing):
-- `rg "cfg\((windows|unix|target_os)" ./src-tauri/src --glob '!platform/**'`
+- `rg "cfg\((windows|unix|target_os)" ./src-tauri/src --glob '!**/platform/**'`
 - `rg "navigator\.(platform|userAgent)|plugin-os" ./src`
 
 ## Architecture
@@ -85,11 +85,14 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 ### Frontend
 
 - Vite multi-page: `index.html` → `src/wheel/`, `settings.html` → `src/settings/`.
+- Wheel: `intent.ts` is the interaction state machine (pure functions over an `Intent`, returning effects; time is passed in). `geometry.ts` holds the layout math. `Wheel.svelte` feeds them events and runs the effects. `Cylinder.svelte` draws one cylinder. Design tokens and the reasons behind them are in `docs/wheel-design.md`.
+- The item model (`Item`, a `type`-tagged union) lives in `src-tauri/src/core/model.rs` and is mirrored by hand in `src/shared/types.ts`.
 - `src/shared/api.ts` is the only place that touches `@tauri-apps/api`. Outside Tauri (checked via `__TAURI_INTERNALS__`, never the OS) it serves `src/shared/fixtures.ts`.
 - `vite.config.ts` picks the build target per webview engine (`chrome105` for WebView2, `safari15` for WebKit). The code must work in both Chromium and WebKit.
 
 ## Gotchas
 
+- Never build a window (`WebviewWindowBuilder::build`) on the main thread from a sync command or an event handler. On Windows that deadlocks, and with the topmost wheel overlay still showing, the whole desktop freezes. Build from a background task, as `settings_window::open` does, or use an `async` command.
 - The Rust module `core` shadows the `core` crate. Refer to it as `crate::core::…`.
 - Inside `platform/windows/`, refer to the windows crate as `::windows::…`, because the module itself is named `windows`.
 - Enum variants that only another OS constructs (`Os`, `Session`, `HotkeyMode`) carry `#[allow(dead_code, reason = …)]`. Expect the same for new cross-OS enums.
