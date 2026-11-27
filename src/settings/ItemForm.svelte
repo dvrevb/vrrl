@@ -9,6 +9,7 @@
   import AppPicker from "./AppPicker.svelte";
   import IconPicker from "./IconPicker.svelte";
   import { ACTION_NAMES, OS_NAMES, OS_ORDER, SHELL_NAMES, TYPE_NAMES } from "./labels";
+  import { ALLOW_LOCAL_SCRIPTS, mayBeBlockedByPolicy } from "./scripts";
   import {
     type Located,
     baseName,
@@ -373,11 +374,23 @@
                 bind:value={item.file}
                 onblur={() => ontouch("file")}
                 aria-invalid={invalid("file")}
-                aria-describedby="field-file-note"
+                aria-describedby={mayBeBlockedByPolicy(item) ? "field-file-note field-file-policy" : "field-file-note"}
               />
               <button type="button" class="button" onclick={() => browse("file", "Choose a script")}>Browse…</button>
             </div>
             {@render note("file")}
+            {#if mayBeBlockedByPolicy(item)}
+              <div class="note" id="field-file-policy">
+                <p>
+                  Windows may block .ps1 files. To run your own scripts, turn on Settings → System → For developers →
+                  PowerShell → “Change execution policy to allow local PowerShell scripts to run without signing”, or
+                  run this in PowerShell:
+                </p>
+                <!-- Breaks only between words, so the command reads (and copies) as typed. -->
+                <code class="code command">{#each ALLOW_LOCAL_SCRIPTS.split(" ") as word, i (i)}<span>{word}</span>{" "}{/each}</code>
+                <p>A script downloaded from the internet also needs <code class="code">Unblock-File</code>.</p>
+              </div>
+            {/if}
           </div>
         </div>
       {/if}
@@ -540,6 +553,18 @@
     flex: 1 1 200px;
     width: auto;
     min-width: 0;
+  }
+
+  .command {
+    display: block;
+    margin: 4px 0;
+    color: var(--ink);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .command span {
+    white-space: nowrap;
   }
 
   .item-form {

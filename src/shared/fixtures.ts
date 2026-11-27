@@ -168,6 +168,14 @@ export const fixtureTree: GroupItem = group("root", "vrrl", undefined, [
     { type: "path", id: "files/home", label: "Home", path: "~", icon: "home" },
     { type: "path", id: "files/documents", label: "Documents", path: "~/Documents", icon: "document" },
     { type: "path", id: "files/downloads", label: "Downloads", path: "~/Downloads", icon: "download" },
+    {
+      type: "script",
+      id: "files/backup",
+      label: "Backup",
+      shell: "powershell",
+      file: "C:\\Scripts\\backup.ps1",
+      showWindow: false,
+    },
     group("files/scripts", "Scripts", "terminal", []),
   ]),
 ]);

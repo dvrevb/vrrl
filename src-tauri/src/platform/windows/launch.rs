@@ -55,7 +55,7 @@ impl Launcher for WindowsLauncher {
         }
         let output = command.output().with_context(|| format!("{program} didn't start"))?;
         if !output.status.success() {
-            bail!(script_failure(&output.stderr, output.status.code()));
+            bail!(failure_message(&output.stderr, output.status.code()));
         }
         Ok(())
     }
@@ -71,6 +71,29 @@ impl Launcher for WindowsLauncher {
     fn default_apps(&self) -> Vec<DefaultApp> {
         apps::defaults()
     }
+}
+
+/// What a failed hidden script tells the user. A script PowerShell's
+/// execution policy stopped gets the ways to allow it instead of the raw
+/// error. vrrl only explains: it never changes the policy itself.
+fn failure_message(stderr: &[u8], code: Option<i32>) -> String {
+    if blocked_by_execution_policy(stderr) {
+        POLICY_HELP.to_owned()
+    } else {
+        script_failure(stderr, code)
+    }
+}
+
+const POLICY_HELP: &str = "Windows blocked this PowerShell script. To allow your own scripts, turn on \
+Settings → System → For developers → PowerShell → “Change execution policy to allow local PowerShell \
+scripts to run without signing”, or run Set-ExecutionPolicy -Scope CurrentUser RemoteSigned in PowerShell.";
+
+/// Whether PowerShell refused to load the script for its execution policy.
+/// The help topic's name and the error ids stay in English whatever the
+/// system's language, unlike the message around them.
+fn blocked_by_execution_policy(stderr: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(stderr);
+    text.contains("about_Execution_Policies") || (text.contains("UnauthorizedAccess") && text.contains("SecurityError"))
 }
 
 /// An `.exe` given by its full path starts in its own folder, as a
@@ -186,6 +209,41 @@ mod tests {
     #[test]
     fn refuses_shells_windows_lacks() {
         assert!(command_line(&script(Shell::Zsh, ScriptSource::Command("ls"), false)).is_err());
+    }
+
+    /// What Windows PowerShell 5.1 writes for `-File` under the Restricted policy.
+    const BLOCKED: &[u8] = b"File C:\\Scripts\\backup.ps1 cannot be loaded because running scripts is disabled on this system. For more information, see about_Execution_Policies at https:/go.microsoft.com/fwlink/?LinkID=135170.\r\n    + CategoryInfo          : SecurityError: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : UnauthorizedAccess\r\n";
+
+    #[test]
+    fn a_script_the_policy_blocks_gets_the_ways_to_allow_it() {
+        let message = failure_message(BLOCKED, Some(1));
+        assert_eq!(message, POLICY_HELP);
+        assert!(message.contains("Settings → System → For developers → PowerShell"));
+        assert!(message.contains("Set-ExecutionPolicy -Scope CurrentUser RemoteSigned"));
+    }
+
+    #[test]
+    fn recognises_the_block_in_another_language() {
+        // German Windows: the message is translated, the topic and ids aren't.
+        let german = "Die Datei \"C:\\Skripte\\a.ps1\" kann nicht geladen werden, da die Ausführung von Skripts auf diesem System deaktiviert ist. Weitere Informationen finden Sie unter \"about_Execution_Policies\".\r\n    + CategoryInfo          : Sicherheitsfehler: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : UnauthorizedAccess\r\n";
+        assert!(blocked_by_execution_policy(german.as_bytes()));
+    }
+
+    #[test]
+    fn recognises_the_block_written_as_clixml() {
+        let clixml = br#"#< CLIXML
+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="Error">File C:\Scripts\a.ps1 cannot be loaded. See about_Execution_Policies._x000D__x000A_</S></Objs>"#;
+        assert_eq!(failure_message(clixml, Some(1)), POLICY_HELP);
+    }
+
+    #[test]
+    fn other_failures_keep_their_own_message() {
+        let stderr = b"Copy-Item : Cannot find path 'D:\\backup' because it does not exist.\r\nAt line:1 char:1\r\n";
+        assert_eq!(
+            failure_message(stderr, Some(1)),
+            "Copy-Item : Cannot find path 'D:\\backup' because it does not exist."
+        );
+        assert_eq!(failure_message(b"", Some(2)), "It stopped with exit code 2.");
     }
 
     #[test]

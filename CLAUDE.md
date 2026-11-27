@@ -77,6 +77,7 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 - Sleep, Restart, Shut down and Empty trash need a second click in the wheel (`intent.ts` `armed`); Rust doesn't check this. On Windows, Empty trash also shows Windows' own question; answering No isn't reported as a failure.
 - PowerShell scripts run under the user's execution policy (no `-ExecutionPolicy Bypass`): a `.ps1` file the policy blocks doesn't run. Commands (`-EncodedCommand`) aren't script files and aren't blocked.
 - A hidden script is waited for (it's on the action's own thread); if it exits with an error, `platform/script_failure.rs` turns the first line of its error output (plain, or Windows PowerShell's CLIXML) into the notification. A script in a window is left to the user.
+- When the execution policy blocked it (detected by `about_Execution_Policies` / `UnauthorizedAccess`, which stay English in every locale), Windows' notification explains how to allow local scripts instead (`windows/launch.rs` `POLICY_HELP`), and Settings shows the same under a Windows PowerShell script-file item (`src/settings/scripts.ts`). vrrl never changes the policy itself.
 - App icons: `app_icon(path)` returns a `data:` URL (cached in `actions::IconCache` for the process's life). The frontend's `src/shared/appIcons.svelte.ts` keeps them reactive; the wheel preloads its tree's icons.
 - The `settings` window is created on demand and destroyed on close. On macOS, `Overlay::settings_opened` / `settings_closed` switch the activation policy (Regular while Settings is open).
 

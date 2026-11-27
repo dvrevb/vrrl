@@ -113,3 +113,8 @@ toggles, a blue accent). What changed and why:
 - General gains **Snippets**: put back what was on the clipboard after
   pasting (on by default, shown only where vrrl can paste). Its note says
   plainly that only text comes back.
+- A Windows PowerShell item that runs a script file carries a note under
+  the file field: Windows may block .ps1 files, and how to allow your own
+  (the Settings switch, or `Set-ExecutionPolicy -Scope CurrentUser
+  RemoteSigned`), plus `Unblock-File` for downloaded ones. It only
+  informs; vrrl never changes the policy.
