@@ -808,13 +808,36 @@ flowchart LR
 | 18–21 | Argon2id lanes | New vaults use 1. |
 | 22–37 | Salt | 16 random bytes, made when the vault is created or its master password changes |
 | 38–49 | Nonce | 12 random bytes, made fresh on every save |
-| 50–end | Ciphertext and tag | The JSON below, encrypted with AES-256-GCM, followed by the 16-byte authentication tag |
+| 50–end | Ciphertext and tag | The JSON below, padded and encrypted with AES-256-GCM, followed by the 16-byte authentication tag |
 
 Inside, once decrypted:
 
 ```json
 { "secrets": { "secret-8c1d07e2a95b4f30": "hunter2", "secret-1f0e9a7c55d2b310": "correct horse battery staple" } }
 ```
+
+followed by spaces up to the padded size.
+
+**Padding.** AES-GCM doesn't hide length: the ciphertext is exactly as
+long as what it encrypts. Unpadded, a vault holding one password would
+give away that password's length in its file size. So before encrypting,
+the JSON is padded with spaces to the next power of two, and to at least
+1 KiB:
+
+| JSON length | Encrypted as | `vault.bin` size |
+|---|---|---|
+| up to 1024 bytes (an empty vault, one password of any likely length, about twenty ordinary ones) | 1024 bytes | 1090 bytes |
+| 1025 to 2048 | 2048 | 2114 |
+| 2049 to 4096 | 4096 | 4162 |
+
+- The file's size then says only roughly how much is stored, never how
+  long one password is.
+- The spaces are inside the encryption, so they're authenticated like the
+  rest. JSON allows trailing whitespace, so the parser reads padded and
+  unpadded contents alike; vaults saved before padding open unchanged and
+  are padded the next time they're saved.
+- The buffer is sized once, before the JSON is written into it. One that
+  grew would leave copies of the passwords behind in freed memory.
 
 The key-derivation settings are stored in the file, not hard-coded at
 unlock. A later vrrl can raise the cost for new vaults, and older vaults
@@ -858,7 +881,7 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    C["passwords as JSON<br/>(in a Zeroizing buffer)"] --> G
+    C["passwords as JSON, padded with spaces<br/>(in a Zeroizing buffer)"] --> G
     N["nonce: 12 fresh random bytes"] --> H
     H["header: magic, layout, cost, salt, nonce"] --> G["AES-256-GCM encrypt<br/>key, nonce, associated data = the header"]
     K["key"] --> G
@@ -866,7 +889,8 @@ flowchart TB
     O --> W["atomic write: temp file, sync, rename over vault.bin"]
 ```
 
-1. The passwords are serialized to JSON in a `Zeroizing` buffer.
+1. The passwords are serialized to JSON in a `Zeroizing` buffer, then
+   padded with spaces to the next power of two, at least 1 KiB.
 2. A fresh 12-byte nonce comes from the operating system's secure random
    generator (through the `getrandom` crate).
 3. AES-256-GCM encrypts the JSON. The **whole header**, nonce included, is
@@ -1250,6 +1274,7 @@ the same machine. Nothing goes over the network.
 |---|---|
 | copies `vault.bin` (a stolen laptop, a backup, a synced folder) | AES-256-GCM. Without the master password the file is noise. Every guess costs a full Argon2id derivation (64 MiB, 3 passes) and there's no shortcut such as a stored hash. Only a weak master password is at risk; use a passphrase. |
 | also has config.json | They learn your item names, user names and which refs exist. The passwords stay encrypted. |
+| tries to tell a password's length from the file's size | The contents are padded to 1 KiB, 2 KiB, 4 KiB, …, so the size says roughly how much is stored, never how long one password is. |
 | edits `vault.bin` to make vrrl misbehave | Every byte is authenticated, the header included: an edited file refuses to open and nothing changes. Cost settings are range-checked before use, so a file can't demand gigabytes or hours. |
 | looks for your password in clipboard history or on your phone | The password is marked out of Win+V history and cloud sync on Windows, out of Universal Clipboard on macOS, and out of clipboard managers that honour the hints. |
 | pastes later, after you've moved on | It's cleared after 20 s, when the vault locks, and when vrrl quits. Never your own later copies, though. |
@@ -1278,9 +1303,11 @@ the same machine. Nothing goes over the network.
   - copies the webview's JavaScript engine makes of what you type or reveal
   - short-lived parser copies
   - memory the OS pages to disk (it isn't locked against swapping)
-- **What the file reveals.** The file's size gives a rough idea of how much
-  is stored. Its header (cost, salt, nonce) is public by design; none of it
-  helps an attacker.
+- **What the file reveals.** Padding keeps a password's length out of the
+  file's size, but the size still gives a rough idea of how much is stored
+  (1 KiB, 2 KiB, 4 KiB, …). Copies of the file saved at different times
+  can show that it grew. Its header (cost, salt, nonce) is public by
+  design; none of it helps an attacker.
 - **Old copies of the file.** Changing the master password re-encrypts
   `vault.bin` only. Backups and `vault.old*.bin` files keep their old
   master password; delete them if that matters.
@@ -1306,6 +1333,11 @@ fake disk and clipboard:
   unlocked, the password back.
 - **No plaintext:** the file never contains the password or the ref in the
   clear.
+- **Padding:** a 1-character, an 11-character and a 900-character password
+  give the same file size, as does an empty vault; contents one byte past
+  1 KiB pad to 2 KiB; a long password full of characters JSON escapes
+  comes back intact; a file saved before padding still opens and is padded
+  at its next save.
 - **Wrong password:** a wrong master password is refused, and the vault
   stays locked.
 - **Tampering:** a changed byte in the salt, the nonce or the tag makes the

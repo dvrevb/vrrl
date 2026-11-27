@@ -12,7 +12,11 @@
 //! | 12 | Argon2id memory (KiB), passes, lanes: three little-endian u32 |
 //! | 16 | salt |
 //! | 12 | nonce, fresh for every save |
-//! | rest | the passwords as JSON, encrypted, then the 16-byte tag |
+//! | rest | the passwords as JSON padded with spaces, encrypted, then the 16-byte tag |
+//!
+//! The padding brings the JSON up to a power of two, at least 1 KiB, so the
+//! file's size never tells how long a password is. JSON allows trailing
+//! spaces, so files saved before padding open the same way.
 //!
 //! While the vault is unlocked, only the key and the sealed bytes stay in
 //! memory. A password is decrypted when it's needed and wiped once used.
@@ -41,6 +45,9 @@ const NONCE_LEN: usize = 12;
 const KEY_LEN: usize = 32;
 const TAG_LEN: usize = 16;
 const HEADER_LEN: usize = MAGIC.len() + 2 + 12 + SALT_LEN + NONCE_LEN;
+/// The least the JSON is padded to: one password of any likely length, or
+/// about twenty ordinary ones, fit without changing the file's size.
+const MIN_PADDED: usize = 1024;
 
 /// How hard the master password is to guess: Argon2id's cost settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,8 +214,41 @@ impl<'a> Sealed<'a> {
 
 /// Seal `contents` into a vault file's bytes, with a fresh nonce.
 fn seal(key: &Key, kdf: Kdf, salt: &[u8], contents: &Contents) -> Result<Vec<u8>, VaultError> {
+    seal_plain(key, kdf, salt, &padded(contents))
+}
+
+/// `contents` as JSON, followed by spaces up to the next power of two (at
+/// least `MIN_PADDED` bytes).
+fn padded(contents: &Contents) -> Zeroizing<Vec<u8>> {
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, contents).expect("passwords serialize to JSON");
+    let len = count.0.max(MIN_PADDED).next_power_of_two();
+    // Sized once up front: a buffer that grew would leave copies of the
+    // passwords behind in freed memory.
+    let mut plain = Zeroizing::new(Vec::with_capacity(len));
+    serde_json::to_writer(&mut *plain, contents).expect("passwords serialize to JSON");
+    plain.resize(len, b' ');
+    plain
+}
+
+/// Counts the bytes written to it, to size a buffer before filling it.
+struct Count(usize);
+
+impl std::io::Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Seal `plain` into a vault file's bytes, with a fresh nonce.
+fn seal_plain(key: &Key, kdf: Kdf, salt: &[u8], plain: &[u8]) -> Result<Vec<u8>, VaultError> {
     let nonce_bytes: [u8; NONCE_LEN] = random()?;
-    let mut bytes = Vec::with_capacity(HEADER_LEN + 256);
+    let mut bytes = Vec::with_capacity(HEADER_LEN + plain.len() + TAG_LEN);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&LAYOUT.to_le_bytes());
     for value in [kdf.memory_kib, kdf.passes, kdf.lanes] {
@@ -216,12 +256,11 @@ fn seal(key: &Key, kdf: Kdf, salt: &[u8], contents: &Contents) -> Result<Vec<u8>
     }
     bytes.extend_from_slice(salt);
     bytes.extend_from_slice(&nonce_bytes);
-    let plain = Zeroizing::new(serde_json::to_vec(contents).expect("passwords serialize to JSON"));
     let sealed = cipher(key)
         .encrypt(
             &nonce(&nonce_bytes),
             Payload {
-                msg: &plain,
+                msg: plain,
                 aad: &bytes,
             },
         )
@@ -685,6 +724,75 @@ mod tests {
         let bytes = storage.bytes(&path()).expect("written");
         assert!(!bytes.windows(7).any(|w| w == b"hunter2"));
         assert!(!bytes.windows(4).any(|w| w == b"bank"));
+    }
+
+    /// The file's length once `password` is stored under `bank`.
+    fn file_len_with(password: &str) -> usize {
+        let storage = FakeStorage::default();
+        let vault = vault(&storage);
+        let now = Instant::now();
+        vault.create(&storage, "correct horse", now).expect("creates");
+        vault
+            .update(&storage, &secrets(&[("bank", password)]), &BTreeSet::new(), now)
+            .expect("stores");
+        storage.bytes(&path()).expect("written").len()
+    }
+
+    #[test]
+    fn the_file_size_doesnt_tell_how_long_a_password_is() {
+        let smallest = HEADER_LEN + 1024 + TAG_LEN;
+        assert_eq!(file_len_with("a"), smallest);
+        assert_eq!(file_len_with("password123"), smallest);
+        assert_eq!(file_len_with(&"x".repeat(900)), smallest);
+    }
+
+    #[test]
+    fn an_empty_vault_is_padded_too() {
+        let storage = FakeStorage::default();
+        vault(&storage).create(&storage, "correct horse", Instant::now()).expect("creates");
+        assert_eq!(storage.bytes(&path()).expect("written").len(), HEADER_LEN + 1024 + TAG_LEN);
+    }
+
+    #[test]
+    fn more_than_the_smallest_size_holds_pads_to_the_next_power_of_two() {
+        let around = r#"{"secrets":{"bank":""}}"#.len();
+        assert_eq!(file_len_with(&"x".repeat(1024 - around)), HEADER_LEN + 1024 + TAG_LEN);
+        assert_eq!(file_len_with(&"x".repeat(1025 - around)), HEADER_LEN + 2048 + TAG_LEN);
+        assert_eq!(file_len_with(&"x".repeat(3000)), HEADER_LEN + 4096 + TAG_LEN);
+    }
+
+    #[test]
+    fn a_long_padded_password_round_trips() {
+        let storage = FakeStorage::default();
+        let vault = vault(&storage);
+        let long = "é\"\\".repeat(400);
+        let now = Instant::now();
+        vault.create(&storage, "correct horse", now).expect("creates");
+        vault
+            .update(&storage, &secrets(&[("bank", long.as_str())]), &BTreeSet::new(), now)
+            .expect("stores");
+
+        let reopened = Vault::load(&storage, path(), CHEAP);
+        reopened.unlock(&storage, "correct horse", now).expect("unlocks");
+        assert_eq!(reopened.secret("bank", now).expect("stored").as_str(), long);
+    }
+
+    #[test]
+    fn opens_a_vault_saved_before_padding_and_pads_it_at_the_next_save() {
+        let salt = [7u8; SALT_LEN];
+        let key = derive_key("correct horse", &salt, CHEAP).expect("derives");
+        let unpadded = seal_plain(&key, CHEAP, &salt, br#"{"secrets":{"bank":"hunter2"}}"#).expect("seals");
+        let storage = FakeStorage::default();
+        lock_files(&storage).insert(path(), unpadded);
+
+        let vault = vault(&storage);
+        let now = Instant::now();
+        vault.unlock(&storage, "correct horse", now).expect("unlocks");
+        assert_eq!(vault.secret("bank", now).expect("stored").as_str(), "hunter2");
+        vault
+            .update(&storage, &secrets(&[("router", "admin1")]), &BTreeSet::new(), now)
+            .expect("stores");
+        assert_eq!(storage.bytes(&path()).expect("written").len(), HEADER_LEN + 1024 + TAG_LEN);
     }
 
     #[test]
