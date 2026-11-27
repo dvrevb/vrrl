@@ -60,8 +60,8 @@ The plan's first draft was reviewed against what a generic settings window
 would be (sidebar nav with icons, content in rounded cards with shadows, iOS
 toggles, a blue accent). What changed and why:
 
-1. **Two text tabs, no sidebar nav.** There are two sections until the vault
-   arrives; a sidebar would be furniture.
+1. **Text tabs, no sidebar nav.** Two sections, three since the vault
+   arrived; a sidebar would be furniture.
 2. **Tree rows carry their chamber number.** It's where the item sits on the
    wheel, clockwise from the top, and the number key that picks it there.
    Items meant for other systems take no chamber, so they show no number and
@@ -118,3 +118,32 @@ toggles, a blue accent). What changed and why:
   (the Settings switch, or `Set-ExecutionPolicy -Scope CurrentUser
   RemoteSigned`), plus `Unblock-File` for downloaded ones. It only
   informs; vrrl never changes the policy.
+
+## Milestone 5 additions
+
+- **A third tab, Vault**, between Wheel and General. The generic answer
+  (a security card with a shield icon, a green "Unlocked" pill, toggle
+  switches) was set aside: the tab heads with a small nickel cartridge,
+  the same one password chambers wear on the wheel, with a padlock or a
+  key in its primer, and says the state in a sentence under the name
+  ("Unlocked. It locks again after 15 minutes without use, when you lock
+  the computer, and when it goes to sleep."). Fields keep the label
+  column.
+- What it offers follows the state: create (master password twice, at
+  least 8 characters, and a plain warning that a forgotten one can't be
+  recovered), unlock, **Lock now** under the sentence it acts on (a "Lock"
+  row label over a "Lock now" button said it twice), change the master
+  password (opens three fields in place), and **Start a new vault…** for a
+  forgotten password or an unreadable file, in a dialog that says the old
+  file is kept.
+- Vault actions happen at once; they aren't drafts. The two timers ("Lock
+  after [15] minutes without use", "Clear after [20] seconds on the
+  clipboard") are settings, saved with Save changes, and read as sentences
+  across the label and the field.
+- **Password items** can be added like any other. The form has a user name
+  (noting that right-click copies it) and a password field with Show. A
+  stored password is fetched only when Show is pressed and forgotten when
+  the vault locks; a typed one waits for Save changes like every edit, and
+  Discard drops it. Locked, the field becomes the master-password field
+  with Unlock; with no vault, a button to the Vault tab.
+- Brass stays rationed: Create vault and Unlock are plain buttons.

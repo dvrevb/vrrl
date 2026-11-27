@@ -81,6 +81,32 @@ These revise the first draft in the plan:
   every system. On Windows, Empty trash then also shows Windows' own
   question, with the number of items: it's the one action nothing undoes.
 
+## Milestone 5 additions
+
+- **Passwords.** Choosing a nickel cartridge copies its password; a
+  right-click (or Shift+Enter) copies the user name. Nothing is shown on
+  success: the wheel closes and the password is on the clipboard for the
+  time Settings gives (20 s by default).
+- **The hub warns first.** Aiming at a password while it can't be copied
+  puts "Locked" (or "No vault", "Unreadable") under its name, in the muted
+  straw of the confirm caption.
+- **The master-password plate.** A hub is 90 px across on the root and
+  67 px on a sub-wheel, too small for a field, so the first plan's "unlock
+  field in the hub" became a plate hung beside the cylinder holding the
+  password: blued steel lit from the same corner, the steel-highlight rim,
+  a black field sunk into it like a bore, straw text and caret, the aim
+  ring's straw as its focus, a nickel padlock (nickel holds secrets). It
+  goes under the cylinder, else over, right or left, wherever it's on
+  screen and clear of the other open cylinders. The first critique shot
+  put it under a sub-wheel, right over the root and its Passwords chamber.
+- While it's up the wheel holds still: pointer moves don't aim, a click
+  elsewhere or Esc puts it away, Enter unlocks and copies. A wrong password
+  empties the field and says so in oxide (`#EF9C84`, ≈5.9:1 on steel).
+- It appears with a 140 ms fade and a 4 px drop (or rise, when above):
+  motion answering the click. Reduced motion keeps the fade only.
+- Without a vault, the plate says so and offers **Set up the vault**, which
+  opens Settings on the Vault tab.
+
 ## Motion
 
 - One signature motion: the cylinder spins in (260 ms on the root, 200 ms

@@ -16,6 +16,7 @@ Frontend (repo root):
 - `npm run dev` alone: renders the UI in a normal browser using fixture data (see `src/shared/api.ts`). Use it for screenshots. Both pages set up a scripted state from the URL:
   - Wheel: `/?at=640,400&moves=553,450;400,478&keys=ArrowRight&bg=%23e8e8e8` (see `src/wheel/preview.ts`).
   - Settings: `/settings.html?select=websites/github&rename=Hub&attempt=1`, `?tab=general&mode=external&problem=1`, or `?select=apps/code&pick=` for the app picker (see `src/settings/preview.ts`).
+  - The pretend vault: `vault=missing|locked|unlocked|unreadable` on either page (locked by default; any master password but "wrong" unlocks it). `/?at=640,460&keys=1,1` chooses the first password, which shows the master-password plate; `/settings.html?tab=vault`.
   - Fixture app icons (`fixtureIcons`) are SVG stand-ins, so preview screenshots show full-colour icons.
 
 Rust (Windows host):
@@ -47,7 +48,7 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 
 - All OS-specific code lives under `src-tauri/src/platform/`. `#[cfg(windows | target_os = …)]` may appear only there and in `Cargo.toml` target dependency tables.
 - `core/`, `commands.rs`, the window modules and the frontend never branch on the OS.
-- `platform/mod.rs` defines the traits and the `Platform` struct that `detect()` builds once. The traits are `Overlay`, `Hotkey`, `Storage`, `Launcher` (URLs, paths, apps, scripts, the installed-app list, icons, first-run apps), `System`, `Clipboard`, `Input` (paste → `Pasted | CopiedOnly`) and `Notifier`, with more added per milestone. Besides the trait objects, `Platform` carries per-OS data: modifier labels, the default shortcut, the shells scripts can use, and the system actions it supports.
+- `platform/mod.rs` defines the traits and the `Platform` struct that `detect()` builds once. The traits are `Overlay`, `Hotkey`, `Storage` (bytes, with text helpers), `Launcher` (URLs, paths, apps, scripts, the installed-app list, icons, first-run apps), `System`, `Clipboard` (text, a password copy kept out of clipboard history, clear), `Input` (paste → `Pasted | CopiedOnly`), `Notifier` and `SessionWatcher` (session locked, going to sleep), with more added per milestone. Besides the trait objects, `Platform` carries per-OS data: modifier labels, the default shortcut, the shells scripts can use, and the system actions it supports. (`Platform.session` is the X11/Wayland enum; the watcher is `session_watcher`.)
 - Trait methods return `anyhow::Result` with messages meant for the user ("The system cannot find the file specified"); callers say what was being done. On Windows, `shell::os_error` turns a `windows::core::Error` into its message without the code.
   - The OS is chosen at compile time.
   - Linux picks X11 or Wayland at runtime from `XDG_SESSION_TYPE` / `WAYLAND_DISPLAY`. The session type decides, not the GDK backend.
@@ -57,6 +58,8 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
   - `lib.rs` registers the global-shortcut plugin only when the hotkey mode is `Native`.
 - `platform/unix.rs` (`cfg(unix)`, Linux and macOS) holds detached spawning (own process group, reaped by a thread), `run_to_end`, shell argv per `Shell`, and POSIX quoting. Its tests run in WSL.
 - Per OS, actions live in: Windows `windows/{shell,launch,apps,icons,system,clipboard,keys,notify,com}.rs` (`ShellExecuteExW`, AppsFolder, shell-item icons → PNG, WinRT toasts; `Com::init()` before shell/COM calls on any thread); Linux `linux/{xdg,desktop_entry,launch,icons,system,clipboard}.rs` shared by both sessions, plus `x11/input.rs` (XTest paste, `_NET_SHOWING_DESKTOP`); macOS `macos/{launch,system}.rs` (`open`, osascript, objc2; uncompiled until milestone 9).
+- Session watching: Windows `windows/session.rs` (a hidden top-level window on its own thread: `WTSRegisterSessionNotification` + `WM_POWERBROADCAST`; a message-only window wouldn't get the power broadcast); Linux `linux/session.rs` (logind `Lock`, `LockedHint`, `PrepareForSleep`); macOS `macos/session.rs` (`com.apple.screenIsLocked`, `NSWorkspaceWillSleepNotification`, block2).
+- A password copy: Windows adds the `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0 formats (and empties the clipboard if it can't); Linux sets `x-kde-passwordManagerHint` (arboard `exclude_from_history`); macOS uses `CurrentHostOnly` plus the nspasteboard.org concealed/transient types.
 - zbus on Linux (MPRIS, notifications) is `ashpd::zbus`, the same zbus 5 as Tauri's stack. That's why there's no `tauri-plugin-notification`: its notify-rust pulls zbus 6.
 - The frontend learns what the OS supports only through `get_platform_info` → `PlatformInfo`: features, hotkey mode, modifier labels and so on.
   - `PlatformInfo` (serde, camelCase) is mirrored by hand in `src/shared/types.ts`. Keep the two in sync.
@@ -79,6 +82,17 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 - A hidden script is waited for (it's on the action's own thread); if it exits with an error, `platform/script_failure.rs` turns the first line of its error output (plain, or Windows PowerShell's CLIXML) into the notification. A script in a window is left to the user.
 - When the execution policy blocked it (detected by `about_Execution_Policies` / `UnauthorizedAccess`, which stay English in every locale), Windows' notification explains how to allow local scripts instead (`windows/launch.rs` `POLICY_HELP`), and Settings shows the same under a Windows PowerShell script-file item (`src/settings/scripts.ts`). vrrl never changes the policy itself.
 - App icons: `app_icon(path)` returns a `data:` URL (cached in `actions::IconCache` for the process's life). The frontend's `src/shared/appIcons.svelte.ts` keeps them reactive; the wheel preloads its tree's icons.
+- Password items don't go through `execute`. Choosing one calls `copy_secret(id)`; right-click or Shift+Enter calls `copy_username(id)`. A locked or missing vault comes back as an error and the wheel stays open: `UnlockPlate.svelte` asks for the master password beside the cylinder holding the password (`unlock.ts` places it clear of the other open cylinders; a hub is too small for a field), then copies. Other failures close the wheel and become notifications.
+
+### Vault
+
+- `core/vault.rs`: `vault.bin` next to config.json. Header `vrrlvalt`, layout 1, Argon2id cost (64 MiB, 3 passes, 1 lane), 16-byte salt, 12-byte nonce (fresh every save), then AES-256-GCM over JSON `{secrets: {secretRef: password}}`, with the whole header as associated data. A file asking for more than `MAX_KDF` is refused as unreadable.
+- While unlocked only the key and the sealed bytes stay in memory (`Zeroizing`); a password is decrypted when needed. Status (`missing | locked | unlocked | unreadable`, plus the stored refs while unlocked) goes to the frontend; passwords never reach the wheel's webview. Settings may read one with `vault_reveal`.
+- `VaultError` serializes as `{kind, message}`. Starting over (`vault_create` with `replace`) moves the old file aside as `vault.old.bin` (`vault.old-2.bin`, …), never deletes it. `create` never writes over a file that appeared since startup.
+- `passwords.rs` runs it in the app: `vault://status` to every window and the tray's Lock vault item on every change; an idle thread per unlock (checks at least every 60 s, `lock_if_idle` with the unlock's session number); `SessionWatcher` events lock it.
+- `core/clipboard.rs` `SecretClip`: a copied password is cleared after `clipboardClearSeconds` unless something else was copied since (the `Mark` logic, with a per-run keyed hash where there's no change counter); also when the vault locks and on `RunEvent::Exit`.
+- Settings saves passwords with the config: `save_config` takes `secrets` (ref → password). It writes config.json first, then the vault (so a failed vault write loses no item), and removes the passwords of items deleted in that save only (never "everything not in the tree", which would wipe the vault after a config reset). Typed passwords need the vault unlocked; with it unlocked, a password item without a stored or typed password is a validation problem (`secret`), checked by both validators.
+- Argon2 and blake2 build with `opt-level = 3` in the dev profile; unoptimized, unlocking takes seconds. Tests use Argon2's smallest cost.
 - The `settings` window is created on demand and destroyed on close. On macOS, `Overlay::settings_opened` / `settings_closed` switch the activation policy (Regular while Settings is open).
 
 ### Config
@@ -105,13 +119,15 @@ src/ (Svelte)  ──invoke / events──▶  commands.rs  ──▶  core/ (pu
 - App commands are declared in `src-tauri/build.rs` (`AppManifest::commands`). Each window's allowed commands are listed in `src-tauri/capabilities/{wheel,settings}.json`.
 - A new command must be added to both places, or the webview's call is denied.
 - Settings also has `core:window:allow-destroy`: once JS listens for close requests, the window closes only when JS destroys it (after asking about unsaved changes). It has `dialog:allow-open` for the Browse… buttons (`tauri-plugin-dialog`).
+- The wheel may copy passwords and unlock the vault, never read a password; only Settings has `vault_reveal`, `vault_create`, `vault_change_password` and `vault_lock`.
+- `settings_window::open(app, Some(Tab::Vault))` opens Settings on a tab: a new window learns it from an initialization script (`window.vrrlOpeningTab`, read by `openingTab()`), an open one from `settings://show-tab`.
 - The CSP is strict (`tauri.conf.json`). `devCsp` additionally allows Vite's HMR websocket.
 
 ### Frontend
 
 - Vite multi-page: `index.html` → `src/wheel/`, `settings.html` → `src/settings/`.
 - Wheel: `intent.ts` is the interaction state machine (pure functions over an `Intent`, returning effects; time is passed in). `geometry.ts` holds the layout math. `Wheel.svelte` feeds them events and runs the effects. `Cylinder.svelte` draws one cylinder. Design tokens and the reasons behind them are in `docs/wheel-design.md`.
-- Settings: `Settings.svelte` holds a `$state` draft of the config and the save flow. `TreeEditor`, `ItemForm` (with `AppPicker`), `Preview` (the wheel's `Cylinder`, read-only) and `GeneralPanel` edit it in place. The pure logic is in `tree.ts` (tree edits, dropped files → items), `validate.ts` and `hotkey.ts` (recording shortcuts as `KeyboardEvent.code` names, which `native_hotkey.rs`'s tests check the plugin parses). Design notes are in `docs/settings-design.md`.
+- Settings: `Settings.svelte` holds a `$state` draft of the config, the typed passwords (a `SvelteMap` by `secretRef`, kept out of the draft) and the save flow. `TreeEditor`, `ItemForm` (with `AppPicker`), `Preview` (the wheel's `Cylinder`, read-only), `VaultPanel` and `GeneralPanel` edit it in place. Vault actions (create, unlock, lock, change or replace the master password) take effect at once; the two vault timers are draft settings. Master passwords stay in the DOM fields, not in component state. The pure logic is in `tree.ts` (tree edits, dropped files → items), `validate.ts` and `hotkey.ts` (recording shortcuts as `KeyboardEvent.code` names, which `native_hotkey.rs`'s tests check the plugin parses). Design notes are in `docs/settings-design.md`.
 - The item model (`Item`, a `type`-tagged union) lives in `src-tauri/src/core/model.rs` and is mirrored by hand in `src/shared/types.ts`.
 - `src/shared/api.ts` is the only place that touches `@tauri-apps/api`. Outside Tauri (checked via `__TAURI_INTERNALS__`, never the OS) it serves `src/shared/fixtures.ts`.
 - `vite.config.ts` picks the build target per webview engine (`chrome105` for WebView2, `safari15` for WebKit). The code must work in both Chromium and WebKit.
