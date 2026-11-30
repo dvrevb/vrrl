@@ -1,8 +1,8 @@
 // The wheel's clicks, made with Web Audio rather than sound files. Each is
-// one or two metal strikes: a burst of bright noise with a short ring of
-// two partials that aren't harmonics of each other, so it reads as steel,
-// all above 1.2 kHz so laptop speakers play it. The audio context runs only
-// around a sound, so a hidden wheel keeps no audio stream open.
+// a few metal strikes: a burst of bright noise with a short ring of two
+// partials that aren't harmonics of each other, so it reads as steel, high
+// enough that laptop speakers play it. The audio context runs only around
+// a sound, so a hidden wheel keeps no audio stream open.
 
 /** What the wheel can sound like. */
 export type Sound =
@@ -13,7 +13,15 @@ export type Sound =
   /** A cylinder turning by one chamber: a light ratchet tick. */
   | "tick"
   /** An item chosen: the hammer falling, lower and firmer. */
-  | "hammer";
+  | "hammer"
+  /** The cylinder swung shut into the frame, and the latch snapping (the easter egg). */
+  | "reload";
+
+/** A sound to play `delayMs` from now. */
+export interface Cue {
+  sound: Sound;
+  delayMs: number;
+}
 
 /** When the root cylinder locks, from the start of its spin-in: the overshoot at 75% of 260 ms (Cylinder.svelte). */
 export const LOCK_MS = 195;
@@ -50,16 +58,30 @@ const STRIKES: Record<Sound, readonly Strike[]> = {
   ],
   tick: [{ after: 0, level: 0.35, brightness: 3000, partials: [3400, 5300], snap: 0.003, ring: 0.006 }],
   hammer: [{ after: 0, level: 1, brightness: 1200, partials: [1650, 2700], snap: 0.008, ring: 0.02 }],
+  // The cylinder hitting the frame (heavier, lower), the latch snapping
+  // home, then a last small rattle.
+  reload: [
+    { after: 0, level: 1, brightness: 700, partials: [980, 1730], snap: 0.012, ring: 0.035 },
+    { after: 0.05, level: 0.85, brightness: 2600, partials: [3300, 5000], snap: 0.004, ring: 0.01 },
+    { after: 0.085, level: 0.3, brightness: 2000, partials: [2600, 4100], snap: 0.003, ring: 0.006 },
+  ],
 };
 
 let context: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
 let quiet: ReturnType<typeof setTimeout> | undefined;
+/** When (`performance.now()`) the last sound asked for has rung out. */
+let restAt = 0;
 
 /** Play `sound` `delayMs` from now. Does nothing where there's no Web Audio. */
 export async function play(sound: Sound, delayMs = 0): Promise<void> {
+  return playAll([{ sound, delayMs }]);
+}
+
+/** Play each cue at its time, on one clock. Does nothing where there's no Web Audio. */
+export async function playAll(cues: readonly Cue[]): Promise<void> {
   const asked = performance.now();
-  if (typeof AudioContext === "undefined") return;
+  if (cues.length === 0 || typeof AudioContext === "undefined") return;
   let ctx: AudioContext;
   try {
     context ??= new AudioContext();
@@ -68,14 +90,24 @@ export async function play(sound: Sound, delayMs = 0): Promise<void> {
   } catch {
     return;
   }
-  const wait = Math.max(0, delayMs - (performance.now() - asked));
-  const at = ctx.currentTime + wait / 1000;
+  const now = performance.now();
+  const late = now - asked;
   const out = ctx.createGain();
   out.gain.value = 0.6;
   out.connect(ctx.destination);
-  for (const strike of STRIKES[sound]) hit(ctx, out, at + strike.after, strike);
-  clearTimeout(quiet);
-  quiet = setTimeout(() => void ctx.suspend(), wait + RING_MS);
+  let last = 0;
+  for (const cue of cues) {
+    const wait = Math.max(0, cue.delayMs - late);
+    last = Math.max(last, wait);
+    for (const strike of STRIKES[cue.sound]) hit(ctx, out, ctx.currentTime + wait / 1000 + strike.after, strike);
+  }
+  // Rest once everything asked for has rung, not before a sound still to come.
+  const rest = now + last + RING_MS;
+  if (rest > restAt) {
+    restAt = rest;
+    clearTimeout(quiet);
+    quiet = setTimeout(() => void ctx.suspend(), rest - now);
+  }
 }
 
 function hit(ctx: AudioContext, out: AudioNode, at: number, strike: Strike): void {

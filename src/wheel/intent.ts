@@ -131,6 +131,12 @@ export function itemInSlot(level: Level, slot: number): Item | null {
   return index === null ? null : (items[index] ?? null);
 }
 
+/** The depth of the cylinder whose hub `p` is on (0 is the root's, where Settings is), or null. */
+export function hubAt(s: Intent, p: Point): number | null {
+  const depth = targetDepth(s, p);
+  return zoneOf(s.levels[depth]!, p).kind === "hub" ? depth : null;
+}
+
 /** The item being aimed at, if any. */
 export function aimedItem(s: Intent): Item | null {
   if (s.aim.zone !== "slot") return null;

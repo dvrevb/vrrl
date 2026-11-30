@@ -23,7 +23,7 @@
   } from "../shared/api";
   import type { GroupItem, Point, VaultError, VaultState } from "../shared/types";
   import { preloadIcons, refreshSiteIcons } from "../shared/appIcons.svelte";
-  import { FADE_MS, LOCK_MS, SUB_LOCK_MS, type Sound, play } from "../shared/sound";
+  import { FADE_MS, LOCK_MS, SUB_LOCK_MS, type Sound, play, playAll } from "../shared/sound";
   import Cylinder from "./Cylinder.svelte";
   import UnlockPlate from "./UnlockPlate.svelte";
   import {
@@ -32,6 +32,7 @@
     aimedItem,
     click,
     handlesKey,
+    hubAt,
     key,
     openWheel,
     pointerMove,
@@ -42,6 +43,7 @@
   } from "./intent";
   import { POINTER_WAIT_MS, resolvePlacement } from "./placement";
   import { readPreviewScript } from "./preview";
+  import { REEL_HOLD_MS, REEL_MS, REEL_TOTAL_MS, reelTicks } from "./reel";
   import { type Heard, listen } from "./sounds";
   import { placePlate } from "./unlock";
 
@@ -51,6 +53,18 @@
   /** Settings' Sound is on (`wheel://open` says so each time). */
   let soundOn = false;
   let heard: Heard = new Map();
+
+  // The easter egg (reel.ts): hold a cylinder's hub and it's flicked round.
+  // A cylinder spins when its count here, by level key, is bumped.
+  let reels = $state<Record<number, number>>({});
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The depth of the hub being held, while its flick waits. */
+  let holding: number | null = null;
+  /** The press being held ended in a flick: its click isn't a click on Settings. */
+  let flicked = false;
+  /** Until when (`performance.now()`) the cylinder spins and the wheel ignores input. */
+  let reelingUntil = 0;
+  const reeling = () => performance.now() < reelingUntil;
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -136,6 +150,50 @@
     unlock = null;
     clearTimeout(waitTimer);
     clearTimeout(hoverTimer);
+    letGo();
+    flicked = false;
+    reelingUntil = 0;
+    reels = {};
+  }
+
+  /**
+   * Flick the cylinder at `depth` round: it spins (unless motion is
+   * reduced), ticking as each chamber passes the bolt, and is swung shut as
+   * the bolt catches it. The sound plays whatever the Sound setting: the
+   * user asked for it.
+   */
+  function flick(depth: number) {
+    holding = null;
+    const level = intent?.levels[depth];
+    if (!level) return;
+    flicked = true;
+    if (prefersReducedMotion.current) {
+      void play("reload");
+      return;
+    }
+    reelingUntil = performance.now() + REEL_TOTAL_MS;
+    reels[level.key] = (reels[level.key] ?? 0) + 1;
+    const ticks = reelTicks(level.chambers).slice(0, -1);
+    void playAll([
+      ...ticks.map((delayMs) => ({ sound: "tick" as const, delayMs })),
+      { sound: "reload", delayMs: REEL_MS },
+    ]);
+  }
+
+  /** The held hub was let go, or left, before its flick. */
+  function letGo() {
+    clearTimeout(holdTimer);
+    holding = null;
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    letGo();
+    flicked = false;
+    if (event.button !== 0 || !intent || unlock || reeling()) return;
+    const depth = hubAt(intent, point(event));
+    if (depth === null) return;
+    holding = depth;
+    holdTimer = setTimeout(() => flick(depth), REEL_HOLD_MS);
   }
 
   /** Copy a password; if the vault is locked or missing, ask about it instead. */
@@ -217,14 +275,20 @@
   }
 
   function onPointerMove(event: PointerEvent) {
-    // While the master password is asked for, the wheel holds still.
-    if (unlock) return;
+    // While the master password is asked for, or the cylinder spins, the wheel holds still.
+    if (unlock || reeling()) return;
+    // Leaving the held hub lets go of the flick.
+    if (intent && holding !== null && hubAt(intent, point(event)) !== holding) letGo();
     if (intent) apply(pointerMove(intent, point(event), performance.now()));
     else place(point(event));
   }
 
   function onClick(event: MouseEvent) {
     if (event.button !== 0) return;
+    if (flicked || reeling()) {
+      flicked = false;
+      return;
+    }
     if (unlock) {
       // A click away from the plate puts the question away.
       if (!(event.target as Element).closest(".plate")) unlock = null;
@@ -236,16 +300,16 @@
 
   /** The mouse button held to open the wheel was let go (Rust saw it, not the page). */
   function onRelease() {
-    if (intent && !unlock) apply(release(intent, performance.now()));
+    if (intent && !unlock && !reeling()) apply(release(intent, performance.now()));
   }
 
   function onContextMenu(event: MouseEvent) {
     event.preventDefault();
-    if (intent && !unlock) apply(secondary(intent, point(event), performance.now()));
+    if (intent && !unlock && !reeling()) apply(secondary(intent, point(event), performance.now()));
   }
 
   function onWheel(event: WheelEvent) {
-    if (!intent || unlock) return;
+    if (!intent || unlock || reeling()) return;
     // Lines and pages come from some mice; count them in pixels.
     const unit =
       event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
@@ -264,6 +328,10 @@
       return;
     }
     if (!intent) return;
+    if (reeling() && event.key !== "Escape") {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Enter" && event.shiftKey) {
       event.preventDefault();
       apply(secondary(intent, null, performance.now()));
@@ -343,6 +411,9 @@
 </script>
 
 <svelte:window
+  onpointerdown={onPointerDown}
+  onpointerup={letGo}
+  onpointercancel={letGo}
   onpointermove={onPointerMove}
   onpointerover={onPointerMove}
   onclick={onClick}
@@ -359,6 +430,7 @@
       <Cylinder
         {level}
         {depth}
+        reel={reels[level.key] ?? 0}
         aimedSlot={aim.depth === depth && aim.zone === "slot" ? aim.slot : null}
         hubAimed={aim.depth === depth && aim.zone === "hub" && intent.pointer !== null}
         openSlot={intent.levels[depth + 1]?.openedFrom ?? null}

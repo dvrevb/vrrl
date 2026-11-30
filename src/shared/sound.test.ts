@@ -129,6 +129,35 @@ describe("play", () => {
     expect(contexts[0]?.state).toBe("suspended");
   });
 
+  it("plays a run of cues on one clock", async () => {
+    vi.stubGlobal("AudioContext", FakeContext);
+    const { playAll } = await sound();
+
+    await playAll([
+      { sound: "tick", delayMs: 0 },
+      { sound: "tick", delayMs: 40 },
+      { sound: "reload", delayMs: 100 },
+    ]);
+
+    const [first, second, reload] = moments();
+    expect(first).toBeCloseTo(10, 2);
+    expect(second).toBeCloseTo(10.04, 2);
+    expect(reload).toBeCloseTo(10.1, 2);
+  });
+
+  it("doesn't rest before a sound still to come", async () => {
+    vi.stubGlobal("AudioContext", FakeContext);
+    const { play, playAll } = await sound();
+
+    await playAll([{ sound: "reload", delayMs: 1000 }]);
+    await play("tick");
+    // The tick alone would rest at 300 ms; the reload rings until 1300.
+    await vi.advanceTimersByTimeAsync(600);
+    expect(contexts[0]?.state).toBe("running");
+    await vi.advanceTimersByTimeAsync(800);
+    expect(contexts[0]?.state).toBe("suspended");
+  });
+
   it("keeps one context and keeps it running for a sound that follows soon", async () => {
     vi.stubGlobal("AudioContext", FakeContext);
     const { play } = await sound();

@@ -21,6 +21,7 @@
   } from "./geometry";
   import { GLYPHS, glyphFor, initialOf, type Glyph } from "./icons";
   import type { Level } from "./intent";
+  import { CATCH_BACK_MS, CATCH_DEG, CATCH_OUT_MS, REEL_MS, REEL_TURNS, reelProgress } from "./reel";
 
   interface Props {
     level: Level;
@@ -35,9 +36,12 @@
     confirm?: "click" | "key" | null;
     /** Shown under an aimed password's name while it can't be copied ("Locked"). */
     vaultNote?: string | null;
+    /** Bumped to flick the cylinder round (the easter egg, reel.ts). */
+    reel?: number;
   }
 
-  let { level, depth, aimedSlot, hubAimed, openSlot, confirm = null, vaultNote = null }: Props = $props();
+  let { level, depth, aimedSlot, hubAimed, openSlot, confirm = null, vaultNote = null, reel = 0 }: Props =
+    $props();
 
   const uid = `cyl${nextUid++}`;
   const TAU = Math.PI * 2;
@@ -106,6 +110,24 @@
       spin.target = 0;
     });
   });
+
+  // Flicked round: whole turns slowing under the bolt's drag, a small
+  // overshoot as the bolt catches it, then back to rest where it started.
+  const flick = new Tween(0);
+  let seenReel = untrack(() => reel);
+  $effect(() => {
+    const seq = reel;
+    if (seq === seenReel) return;
+    seenReel = seq;
+    if (prefersReducedMotion.current) return;
+    const turns = 360 * REEL_TURNS;
+    void flick
+      .set(0, { duration: 0 })
+      .then(() => flick.set(turns, { duration: REEL_MS, easing: reelProgress }))
+      .then(() => flick.set(turns + CATCH_DEG, { duration: CATCH_OUT_MS }))
+      .then(() => flick.set(turns, { duration: CATCH_BACK_MS, easing: cubicOut }))
+      .then(() => flick.set(0, { duration: 0 }));
+  });
 </script>
 
 <div
@@ -144,7 +166,7 @@
 
     <circle r={halo} fill="url(#{uid}-halo)" />
 
-    <g transform="rotate({spin.current})">
+    <g transform="rotate({spin.current + flick.current})">
       <path class="body" d={outline} fill="url(#{uid}-steel)" />
 
       {#each chambers as c (c.slot)}

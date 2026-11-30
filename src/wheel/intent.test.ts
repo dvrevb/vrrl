@@ -9,6 +9,7 @@ import {
   aimedItem,
   click,
   key,
+  hubAt,
   needsConfirmation,
   openWheel,
   pointerMove,
@@ -662,5 +663,26 @@ describe("passwords", () => {
     expect(secondary(s, at(s, 1), 0)).toEqual([]);
     expect(secondary(s, at(s, 2), 0)).toEqual([]);
     expect(secondary(s, null, 0)).toEqual([]);
+  });
+});
+
+describe("hubAt", () => {
+  it("finds the root's hub at its center, before the pointer has moved", () => {
+    const s = open();
+    expect(hubAt(s, center)).toBe(0);
+    expect(hubAt(s, { x: center.x + 20, y: center.y - 20 })).toBe(0);
+  });
+
+  it("finds no hub on a chamber or in the space around the wheel", () => {
+    const s = open();
+    expect(hubAt(s, toward(center, 1, 6, 100))).toBeNull();
+    expect(hubAt(s, { x: 100, y: 100 })).toBeNull();
+  });
+
+  it("finds a sub-wheel's hub by its depth", () => {
+    const s = open();
+    hoverOpen(s, 0);
+    expect(s.levels).toHaveLength(2);
+    expect(hubAt(s, s.levels[1]!.center)).toBe(1);
   });
 });
