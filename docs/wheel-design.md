@@ -147,6 +147,28 @@ These revise the first draft in the plan:
   session. Check website icons on the root and a sub-wheel, at 100% and
   200%, in the real app.
 
+## Easter egg
+
+Holding the left button on a cylinder's hub for a second flicks that
+cylinder round (`src/wheel/reel.ts`): the root's, or any sub-wheel's. It's
+the signature motion's big brother, so it keeps the same physics:
+
+- **The spin.** Four whole turns in 2.4 s, so it stops where it started.
+  It's fastest at the flick and slows at a steady rate, as a cylinder does
+  dragging on its bolt, and is still turning (15% of its speed) when the
+  bolt catches it: it overshoots by 3° and springs back in 110 ms, the
+  same lock as the spin-in's.
+- **The sound.** A tick each time a chamber passes the bolt, crowded at
+  first and spreading out as it slows, then the reload as it's caught: the
+  cylinder hitting the frame (lower, heavier), the latch snapping home
+  50 ms later, and a small rattle. It plays even with Sound off: holding
+  the hub for a second is asking for it.
+- **Holding still.** Moving off the hub or letting go before the second
+  is up is a click as before (on the root's hub, Settings). The press that
+  flicks it doesn't open Settings when it's let go. While it spins, the wheel ignores the
+  pointer, the scroll wheel and keys, except Esc.
+- **Reduced motion.** No spin: only the reload sound.
+
 ## Motion
 
 - One signature motion: the cylinder spins in (260 ms on the root, 200 ms

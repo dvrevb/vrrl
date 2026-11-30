@@ -435,8 +435,10 @@ sequenceDiagram
 
   Under reduced motion the locks play as the fade ends. `src/wheel/sounds.ts`
   tells which from the open cylinders (a new key opened, a moved turn
-  count turned). The audio context is suspended again 300 ms after each
-  sound, so a hidden wheel holds no audio stream open.
+  count turned). The audio context is suspended again 300 ms after the
+  last sound asked for, so a hidden wheel holds no audio stream open.
+- **An easter egg** waits in the cylinders' hubs; `docs/wheel-design.md`
+  gives it away.
 - **While hidden.** On Windows, hiding the wheel sets its WebView2 memory
   target to low, and showing it sets it back to normal first.
 
@@ -1663,6 +1665,7 @@ the vault:
 | `wheel/icons.ts` | Glyphs, which one an item gets, and where its own icon comes from (an app, or a website's site) |
 | `shared/appIcons.svelte.ts` | App and website icons, fetched once and kept while the page lives |
 | `shared/sound.ts`, `wheel/sounds.ts` | The clicks, made with Web Audio, and which one a change on the wheel makes |
+| `wheel/reel.ts` | The easter egg's spin: its timing and where each tick falls |
 | `settings/Settings.svelte` | The draft, the typed passwords and the save flow |
 | `settings/TreeEditor.svelte`, `ItemForm.svelte`, `AppPicker.svelte`, `IconPicker.svelte`, `Preview.svelte` | The Wheel tab |
 | `settings/VaultPanel.svelte`, `vault.ts`, `strength.ts` | The Vault tab, its rules, and the master-password strength rating |
