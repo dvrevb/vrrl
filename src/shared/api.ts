@@ -26,6 +26,7 @@ import {
   fixtureInstalledApps,
   fixturePlatformInfo,
   fixtureSettings,
+  fixtureSiteIcons,
   fixtureTree,
   fixtureVault,
 } from "./fixtures";
@@ -85,6 +86,15 @@ export async function execute(id: string): Promise<void> {
 export async function appIcon(path: string): Promise<string | null> {
   if (!inTauri) return fixtureIcons[path] ?? null;
   return invoke<string | null>("app_icon", { path });
+}
+
+/**
+ * The icon of the website at `origin` (`https://github.com`), as a `data:`
+ * URL, or null: none, site icons are off, or no saved website is there.
+ */
+export async function siteIcon(origin: string): Promise<string | null> {
+  if (!inTauri) return fixtureSiteIcons[origin] ?? null;
+  return invoke<string | null>("site_icon", { address: origin });
 }
 
 /** The apps the system lists, for the app picker. Rejects with a message. */
@@ -232,7 +242,7 @@ export async function onWheelOpen(
 ): Promise<() => void> {
   if (!inTauri) {
     // Browser preview: open once, as if the cursor were unknown.
-    queueMicrotask(() => handler({ cursor: null }));
+    queueMicrotask(() => handler({ cursor: null, click: false }));
     return () => {};
   }
   // Rust emits this only to the wheel window.

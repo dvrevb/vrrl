@@ -11,6 +11,7 @@ use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS
 use crate::core::model::SystemAction;
 use crate::platform::file_storage::FileStorage;
 use crate::platform::native_hotkey::NativeHotkey;
+use crate::platform::unix::CurlWeb;
 use crate::platform::{Features, Os, Platform, Session};
 
 pub fn platform() -> Platform {
@@ -37,6 +38,7 @@ pub fn platform() -> Platform {
         clipboard: Box::new(LinuxClipboard::default()),
         input: Box::new(input::X11Input),
         notifier: Box::new(LinuxNotifier),
+        web: Box::new(CurlWeb),
         session_watcher: Box::new(LogindSessionWatcher),
         mouse_hook: Some(Box::new(mouse_hook::X11MouseHook::default())),
     }

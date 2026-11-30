@@ -31,6 +31,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-log = "2.10.2"
 tauri-plugin-single-instance = "2.5.5"
+# Already under Tauri; reads websites' addresses for their icons.
+url = "2.5"
 zeroize = { version = "1.9", features = ["serde"] }
 
 # Unoptimized, Argon2 takes seconds to unlock the vault in debug builds and tests.
@@ -51,11 +53,14 @@ strip = true
 # Platform code lives only in src/platform/<os>/. Keep these tables in sync
 # with those modules.
 [target.'cfg(windows)'.dependencies]
+# Already under Tauri (keep its version); lowers the hidden wheel's memory.
+webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",

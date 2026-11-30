@@ -50,6 +50,12 @@ pub struct Settings {
     pub hold_milliseconds: u32,
     /// Leave the mouse button to the app while a full-screen app is in front.
     pub pause_in_fullscreen: bool,
+    /// Show each website's own icon, fetched from the site. Off, vrrl asks
+    /// no site for anything.
+    pub site_icons: bool,
+    /// Play the wheel's clicks: cylinders locking in and turning, an item
+    /// chosen.
+    pub click_sound: bool,
 }
 
 impl Default for Settings {
@@ -62,6 +68,8 @@ impl Default for Settings {
             mouse_button: None,
             hold_milliseconds: 250,
             pause_in_fullscreen: true,
+            site_icons: true,
+            click_sound: false,
         }
     }
 }
@@ -766,6 +774,30 @@ mod tests {
         assert_eq!(settings.hold_milliseconds, 250);
         assert!(settings.pause_in_fullscreen);
         assert_eq!(settings.vault_lock_minutes, 30);
+    }
+
+    #[test]
+    fn settings_saved_before_site_icons_and_sound_show_icons_without_a_click() {
+        let text = json!({
+            "version": 1,
+            "settings": { "hotkey": null, "mouseButton": "middle" },
+            "root": { "id": "root", "label": "vrrl", "type": "group", "children": [] }
+        });
+        let settings = parse(&text.to_string()).expect("parses").settings;
+        assert!(settings.site_icons);
+        assert!(!settings.click_sound);
+        assert_eq!(settings.mouse_button, Some(MouseButton::Middle));
+    }
+
+    #[test]
+    fn site_icons_and_sound_are_saved_in_camel_case() {
+        let mut config = config_with(Vec::new());
+        config.settings.site_icons = false;
+        config.settings.click_sound = true;
+        let json: serde_json::Value = serde_json::from_str(&to_json(&config)).expect("JSON");
+        assert_eq!(json["settings"]["siteIcons"], false);
+        assert_eq!(json["settings"]["clickSound"], true);
+        assert_eq!(parse(&to_json(&config)), Ok(config));
     }
 
     #[test]

@@ -58,7 +58,7 @@
     angle: number;
     item: Item | null;
     glyph: Glyph | null;
-    /** The app's own icon, once loaded. */
+    /** The app's or website's own icon, once loaded. */
     image: string | null;
   }
 
@@ -154,13 +154,20 @@
             {@const nickel = c.item.type === "password"}
             <g class:nickel>
               <circle class="head" r={layout.head} fill="url(#{uid}-{nickel ? 'nickel' : 'brass'})" />
-              {#if c.image}
+              {#if c.image && c.item.type === "app"}
                 <!-- An app's own icon reads at a glance: it covers the primer, inside the brass rim. -->
                 {@const size = layout.head * 1.25}
                 <image href={c.image} x={-size / 2} y={-size / 2} width={size} height={size} />
               {:else}
                 <circle class="primer" r={layout.primer} />
-                {#if c.glyph}
+                {#if c.image}
+                  <!--
+                    A site's icon is struck into the primer, as a glyph is: favicons are
+                    drawn for 16–32 px and blur when blown up to the head's size.
+                  -->
+                  {@const size = layout.primer * 1.3}
+                  <image href={c.image} x={-size / 2} y={-size / 2} width={size} height={size} />
+                {:else if c.glyph}
                   {@const size = layout.primer * 1.4}
                   <g
                     class="glyph"

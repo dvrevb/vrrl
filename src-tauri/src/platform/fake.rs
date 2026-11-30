@@ -12,7 +12,7 @@ use tauri::{AppHandle, WebviewWindow};
 use super::{
     AppLaunch, Clipboard, DefaultApp, FocusToken, Features, Hotkey, HotkeyMode, Icon, Input, InstalledApp,
     Launcher, ModifierLabels, Notifier, Os, Overlay, OverlayContext, PasteOutcome, Platform, ScriptRun,
-    ScriptSource, SessionFn, SessionWatcher, Storage, System, TriggerFn, lock,
+    ScriptSource, SessionFn, SessionWatcher, Storage, System, TriggerFn, Web, lock,
 };
 use crate::core::model::{Shell, SystemAction};
 
@@ -331,6 +331,38 @@ impl Notifier for FakeNotifier {
     }
 }
 
+/// What a fake website answers: its body (`Ok(Some)`), a refusal
+/// (`Ok(None)`), or nothing (`Err`, the message).
+pub type WebAnswer = Result<Option<Vec<u8>>, String>;
+
+/// Websites in memory. URLs it doesn't know are unreachable. Records every
+/// URL asked for.
+#[derive(Default)]
+pub struct FakeWeb {
+    pub answers: Mutex<HashMap<String, WebAnswer>>,
+    pub asked: Mutex<Vec<String>>,
+}
+
+impl FakeWeb {
+    pub fn answering(url: &str, answer: WebAnswer) -> Self {
+        let web = Self::default();
+        lock(&web.answers).insert(url.to_owned(), answer);
+        web
+    }
+}
+
+impl Web for FakeWeb {
+    fn get(&self, url: &str, limit: usize) -> anyhow::Result<Option<Vec<u8>>> {
+        lock(&self.asked).push(url.to_owned());
+        match lock(&self.answers).get(url) {
+            Some(Ok(Some(body))) if body.len() > limit => Ok(None),
+            Some(Ok(answer)) => Ok(answer.clone()),
+            Some(Err(message)) => Err(anyhow::anyhow!(message.clone())),
+            None => Err(anyhow::anyhow!("The server name or address could not be resolved")),
+        }
+    }
+}
+
 /// Never reports anything; tests call the vault's lock directly.
 pub struct FakeSessionWatcher;
 
@@ -375,6 +407,7 @@ pub fn platform() -> Platform {
         clipboard: Box::new(FakeClipboard::with_marker()),
         input: Box::new(FakeInput::copying_only()),
         notifier: Box::new(FakeNotifier::default()),
+        web: Box::new(FakeWeb::default()),
         session_watcher: Box::new(FakeSessionWatcher),
         mouse_hook: None,
     }

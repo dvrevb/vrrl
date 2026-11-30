@@ -12,6 +12,7 @@ mod overlay;
 mod session;
 mod shell;
 mod system;
+mod web;
 
 use super::file_storage::FileStorage;
 use super::native_hotkey::NativeHotkey;
@@ -48,6 +49,7 @@ pub fn platform() -> Platform {
         clipboard: Box::new(clipboard::WindowsClipboard),
         input: Box::new(clipboard::WindowsInput),
         notifier: Box::new(notify::WindowsNotifier),
+        web: Box::new(web::WindowsWeb),
         session_watcher: Box::new(session::WindowsSessionWatcher),
         mouse_hook: Some(Box::new(mouse_hook::WindowsMouseHook::default())),
     }

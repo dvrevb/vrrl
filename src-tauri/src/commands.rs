@@ -52,6 +52,16 @@ pub async fn app_icon(app: AppHandle, path: String) -> Option<String> {
         .flatten()
 }
 
+/// A website's own icon (its site's favicon) as a `data:` URL, or null:
+/// none, or Settings turned site icons off.
+#[tauri::command]
+pub async fn site_icon(app: AppHandle, address: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || actions::site_icon_url(&app, &address))
+        .await
+        .ok()
+        .flatten()
+}
+
 /// The apps Settings' app picker offers.
 #[tauri::command]
 pub async fn list_installed_apps(app: AppHandle) -> Result<Vec<InstalledApp>, String> {

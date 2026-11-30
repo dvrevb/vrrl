@@ -110,14 +110,39 @@ export function glyphFor(item: Item): Glyph | null {
   }
 }
 
+/** Where an item's own icon comes from: an app's file, or a website's site. */
+export type IconSource = { kind: "app"; path: string } | { kind: "site"; origin: string };
+
 /**
- * The path whose own icon an item shows: an app's, unless a glyph was
- * picked for it. Null for everything else.
+ * Where the own icon an item shows comes from: an app's or a website's,
+ * unless a glyph was picked for it. Null for everything else.
  */
-export function iconSourceFor(item: Item): string | null {
-  if (item.type !== "app" || (item.icon && GLYPHS[item.icon])) return null;
-  const path = item.path.trim();
-  return path === "" ? null : path;
+export function iconSourceFor(item: Item): IconSource | null {
+  if (item.icon && GLYPHS[item.icon]) return null;
+  if (item.type === "app") {
+    const path = item.path.trim();
+    return path === "" ? null : { kind: "app", path };
+  }
+  if (item.type === "website") {
+    const origin = siteOf(item.url);
+    return origin === null ? null : { kind: "site", origin };
+  }
+  return null;
+}
+
+/**
+ * The site a web address belongs to, as its origin (`https://github.com`),
+ * for http and https addresses. Null for anything else (`mailto:`).
+ */
+export function siteOf(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.hostname === "") return null;
+  return parsed.origin;
 }
 
 /** The first letter or digit of a label, for items without a glyph. */

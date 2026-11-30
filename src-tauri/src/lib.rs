@@ -47,6 +47,7 @@ pub fn run() {
         .manage(wheel::WheelState::default())
         .manage(TriggerState::default())
         .manage(actions::IconCache::default())
+        .manage(actions::SiteIconCache::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
             commands::get_tree,
@@ -56,6 +57,7 @@ pub fn run() {
             commands::get_config,
             commands::save_config,
             commands::app_icon,
+            commands::site_icon,
             commands::list_installed_apps,
             commands::copy_secret,
             commands::copy_username,

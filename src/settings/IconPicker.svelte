@@ -1,6 +1,6 @@
 <script lang="ts">
   // Pick one of the wheel's built-in glyphs, or let the wheel choose by kind
-  // (an app's own icon, for apps).
+  // (an app's or a website's own icon, for those).
   import type { Item } from "../shared/types";
   import { iconImageFor } from "../shared/appIcons.svelte";
   import { GLYPHS, glyphFor, initialOf } from "../wheel/icons";
@@ -21,7 +21,10 @@
   const currentImage = $derived(iconImageFor(item));
   const initial = $derived(initialOf(item.label));
   const automaticName = $derived(
-    item.type === "app" ? "The app's own icon" : automatic ? "Chosen by kind" : "First letter of the name",
+    item.type === "app" ? "The app's own icon"
+    : item.type === "website" && automaticImage ? "The site's own icon"
+    : automatic ? "Chosen by kind"
+    : "First letter of the name",
   );
 
   /** `playPause` reads as "Play pause". */

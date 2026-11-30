@@ -123,6 +123,10 @@ export interface Settings {
   holdMilliseconds: number;
   /** Leave the mouse button to the app while a full-screen app is in front. */
   pauseInFullscreen: boolean;
+  /** Show each website's own icon, fetched from the site. */
+  siteIcons: boolean;
+  /** Play the wheel's clicks: cylinders locking in and turning, an item chosen. */
+  clickSound: boolean;
 }
 
 export type VaultState = "missing" | "locked" | "unlocked" | "unreadable";
@@ -188,4 +192,6 @@ export interface Point {
 export interface WheelOpen {
   /** Cursor in CSS pixels relative to the wheel window, or null when unknown. */
   cursor: Point | null;
+  /** Play the wheel's clicks (Settings' Sound). */
+  click: boolean;
 }

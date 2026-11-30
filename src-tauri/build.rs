@@ -11,6 +11,7 @@ fn main() {
             "get_config",
             "save_config",
             "app_icon",
+            "site_icon",
             "list_installed_apps",
             "copy_secret",
             "copy_username",

@@ -50,6 +50,8 @@ export const fixtureSettings: Settings = {
   mouseButton: null,
   holdMilliseconds: 250,
   pauseInFullscreen: true,
+  siteIcons: true,
+  clickSound: false,
 };
 
 /** The browser preview's vault: locked, holding the fixture tree's passwords. */
@@ -101,6 +103,32 @@ export const fixtureIcons: Record<string, string> = {
   ),
   [appsFolder("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")]: svgIcon(
     '<rect x="4" y="8" width="56" height="48" rx="8" fill="#2b2b2b"/><path d="m14 24 10 8-10 8M30 42h16" fill="none" stroke="#f2f2f2" stroke-width="4" stroke-linecap="round"/>',
+  ),
+};
+
+/**
+ * Stand-ins for websites' icons in the browser preview, by site. Like real
+ * favicons, some are transparent marks and some fill their square. Sites
+ * without one show the label's first letter.
+ */
+export const fixtureSiteIcons: Record<string, string> = {
+  "https://github.com": svgIcon(
+    '<circle cx="32" cy="32" r="28" fill="#1f2328"/><path d="M22 46c0-6 3-8 5-9-6-1-10-4-10-12 0-3 1-5 3-7-1-2-1-5 0-7 3 0 5 2 7 3h10c2-1 4-3 7-3 1 2 1 5 0 7 2 2 3 4 3 7 0 8-4 11-10 12 2 1 5 3 5 9" fill="#fff"/>',
+  ),
+  "https://stackoverflow.com": svgIcon(
+    '<path d="M14 40v14h32V40" fill="none" stroke="#bcbbbb" stroke-width="5"/><path d="M21 46h18M22 38l17 3M24 29l16 7M29 19l13 11M37 11l9 15" stroke="#f48024" stroke-width="5"/>',
+  ),
+  "https://www.youtube.com": svgIcon(
+    '<rect x="4" y="14" width="56" height="38" rx="11" fill="#ff0000"/><path d="M26 23v20l17-10z" fill="#fff"/>',
+  ),
+  "https://www.wikipedia.org": svgIcon(
+    '<rect x="2" y="2" width="60" height="60" fill="#fff"/><text x="32" y="45" font-family="Georgia, serif" font-size="38" text-anchor="middle" fill="#000">W</text>',
+  ),
+  "https://www.reddit.com": svgIcon(
+    '<circle cx="32" cy="32" r="30" fill="#ff4500"/><ellipse cx="32" cy="37" rx="17" ry="12" fill="#fff"/><circle cx="25" cy="36" r="3" fill="#ff4500"/><circle cx="39" cy="36" r="3" fill="#ff4500"/>',
+  ),
+  "https://news.ycombinator.com": svgIcon(
+    '<rect x="2" y="2" width="60" height="60" fill="#ff6600"/><path d="M20 14l12 20 12-20M32 34v16" fill="none" stroke="#fff" stroke-width="6"/>',
   ),
 };
 

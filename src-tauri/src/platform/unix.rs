@@ -1,4 +1,5 @@
-//! Helpers shared by Linux and macOS: starting programs and shell scripts.
+//! Helpers shared by Linux and macOS: starting programs and shell scripts,
+//! and fetching from websites.
 
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -6,8 +7,8 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, bail};
 
 use crate::core::model::Shell;
-use crate::platform::ScriptSource;
 use crate::platform::script_failure::script_failure;
+use crate::platform::{ScriptSource, Web};
 
 /// Start `command` without waiting for it, in a process group of its own so
 /// it outlives vrrl. A thread waits for it to exit, so it doesn't linger as
@@ -90,6 +91,63 @@ pub fn kept_open(argv: &[String]) -> Vec<String> {
     wrapped
 }
 
+/// Fetching from websites with curl, which macOS ships and most Linux
+/// desktops have.
+pub struct CurlWeb;
+
+impl Web for CurlWeb {
+    fn get(&self, url: &str, limit: usize) -> anyhow::Result<Option<Vec<u8>>> {
+        let output = Command::new("curl")
+            .args(curl_args(url, limit))
+            .stdin(Stdio::null())
+            .output()
+            .context("curl didn't start")?;
+        match output.status.code() {
+            Some(0) if output.stdout.len() <= limit => Ok(Some(output.stdout)),
+            // Larger than the limit (0, 63), an error from the server (22),
+            // too many redirects (47).
+            Some(0 | 22 | 47 | 63) => Ok(None),
+            _ => {
+                let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                if message.is_empty() {
+                    bail!("curl failed ({})", output.status);
+                }
+                bail!("{message}");
+            }
+        }
+    }
+}
+
+/// curl's arguments for fetching `url`: the user's `.curlrc` is left out
+/// (`--disable` works only first), and only http and https are followed.
+fn curl_args(url: &str, limit: usize) -> Vec<String> {
+    let limit = limit.to_string();
+    [
+        "--disable",
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--location",
+        "--max-redirs",
+        "5",
+        "--max-time",
+        "10",
+        "--max-filesize",
+        &limit,
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "--user-agent",
+        "vrrl",
+        "--url",
+        url,
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
 /// `text` quoted for a POSIX shell.
 #[cfg_attr(target_os = "linux", allow(dead_code, reason = "only macOS builds shell lines"))]
 pub fn sh_quote(text: &str) -> String {
@@ -131,6 +189,18 @@ mod tests {
         let wrapped = kept_open(&argv);
         assert_eq!(&wrapped[..2], ["sh", "-c"]);
         assert_eq!(&wrapped[3..], ["sh", "bash", "-c", "echo 'a b'"]);
+    }
+
+    #[test]
+    fn curl_skips_the_users_curlrc_and_stays_on_the_web() {
+        let args = curl_args("https://github.com/favicon.ico", 262_144);
+        assert_eq!(args[0], "--disable");
+        let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
+        assert_eq!(after("--max-filesize"), Some("262144"));
+        assert_eq!(after("--proto"), Some("=http,https"));
+        assert_eq!(after("--proto-redir"), Some("=http,https"));
+        assert_eq!(after("--max-time"), Some("10"));
+        assert_eq!(&args[args.len() - 2..], ["--url", "https://github.com/favicon.ico"]);
     }
 
     #[test]

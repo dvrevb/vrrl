@@ -12,7 +12,8 @@
 //! cross-platform API that several implementations share. They contain no OS
 //! checks. `file_storage` is shared by every OS too, with the few lines that
 //! differ (file permissions, syncing a directory) behind `cfg` inside it.
-//! `unix` holds what Linux and macOS share for starting programs and scripts.
+//! `unix` holds what Linux and macOS share for starting programs and scripts,
+//! and for fetching from websites (curl).
 //! `script_failure` turns a hidden script's error output into a message.
 
 use serde::Serialize;
@@ -340,6 +341,15 @@ pub trait Notifier: Send + Sync {
     fn notify(&self, app: &AppHandle, title: &str, body: &str) -> anyhow::Result<()>;
 }
 
+/// Fetching small files from websites: their icons.
+pub trait Web: Send + Sync {
+    /// GET `url` (http or https), following redirects. `Ok(None)` when the
+    /// server answered with an error, or with more than `limit` bytes; an
+    /// error when it couldn't be reached. Blocks until done, at most about
+    /// 10 seconds: the caller is a background thread.
+    fn get(&self, url: &str, limit: usize) -> anyhow::Result<Option<Vec<u8>>>;
+}
+
 /// The files vrrl keeps: its config and the vault.
 pub trait Storage: Send + Sync {
     /// The file's bytes, or `None` if it doesn't exist.
@@ -388,6 +398,7 @@ pub struct Platform {
     pub clipboard: Box<dyn Clipboard>,
     pub input: Box<dyn Input>,
     pub notifier: Box<dyn Notifier>,
+    pub web: Box<dyn Web>,
     pub session_watcher: Box<dyn SessionWatcher>,
     /// `None` where `features.mouse_hold` is false.
     pub mouse_hook: Option<Box<dyn MouseHook>>,

@@ -1,7 +1,9 @@
 <script lang="ts">
-  // The wheel's shortcut, the mouse button that opens it, the clipboard
-  // after pasting, starting at sign-in, and where the config lives.
-  // How the shortcut is set depends on the platform's hotkey mode.
+  // The wheel's shortcut, the mouse button that opens it, websites' icons,
+  // the click, the clipboard after pasting, starting at sign-in, and where
+  // the config lives. How the shortcut is set depends on the platform's
+  // hotkey mode.
+  import { play } from "../shared/sound";
   import type { MouseButton, PlatformInfo, Settings } from "../shared/types";
   import { acceleratorFor, formatAccelerator, isModifierOnly } from "./hotkey";
   import { HOLD_MILLISECONDS } from "./validate";
@@ -176,6 +178,37 @@
       {/if}
     </div>
   {/if}
+
+  <section class="field" aria-labelledby="site-icons-label">
+    <span class="label" id="site-icons-label">Website icons</span>
+    <div>
+      <label class="choice static">
+        <input type="checkbox" bind:checked={settings.siteIcons} />
+        Show each website's own icon
+      </label>
+      <p class="note">
+        vrrl asks each site for its icon and keeps a copy for a month. Turned off, websites show their first letter,
+        and vrrl contacts no site.
+      </p>
+    </div>
+  </section>
+
+  <section class="field" aria-labelledby="sound-label">
+    <span class="label" id="sound-label">Sound</span>
+    <div>
+      <label class="choice static">
+        <input
+          type="checkbox"
+          bind:checked={settings.clickSound}
+          onchange={(event) => {
+            if (event.currentTarget.checked) void play("lock");
+          }}
+        />
+        Play the wheel's clicks
+      </label>
+      <p class="note">As a cylinder locks into place, as one turns, and as you choose an item.</p>
+    </div>
+  </section>
 
   {#if info.features.paste}
     <section class="field" aria-labelledby="snippets-label">

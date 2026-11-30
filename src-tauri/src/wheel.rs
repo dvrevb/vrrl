@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+use crate::core::config::ConfigState;
 use crate::core::geometry::{Point, cursor_in_window};
 use crate::core::model::Item;
 use crate::core::triggers::TriggerState;
@@ -30,6 +31,8 @@ pub struct WheelState {
 struct WheelOpen {
     /// CSS pixels relative to the wheel window, or null when unknown.
     cursor: Option<Point>,
+    /// Play the wheel's clicks (Settings' Sound).
+    click: bool,
 }
 
 /// Create the hidden wheel window, so opening it later is instant.
@@ -110,7 +113,8 @@ pub fn open(app: &AppHandle) {
     }
     app.state::<WheelState>().shown.store(true, Ordering::Relaxed);
     let cursor = ctx.cursor.zip(ctx.monitor).map(|(c, m)| cursor_in_window(c, &m));
-    if let Err(e) = app.emit_to(LABEL, EVENT_OPEN, WheelOpen { cursor }) {
+    let click = app.state::<ConfigState>().config().settings.click_sound;
+    if let Err(e) = app.emit_to(LABEL, EVENT_OPEN, WheelOpen { cursor, click }) {
         log::error!("Couldn't notify the wheel that it opened: {e}");
     }
 }

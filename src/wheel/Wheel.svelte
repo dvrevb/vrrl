@@ -3,6 +3,7 @@
   // cursor. The decisions live in intent.ts; this component feeds it input
   // and carries out its effects.
   import { onMount } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import {
     copySecret,
     copyUsername,
@@ -21,7 +22,8 @@
     vaultUnlock,
   } from "../shared/api";
   import type { GroupItem, Point, VaultError, VaultState } from "../shared/types";
-  import { preloadIcons } from "../shared/appIcons.svelte";
+  import { preloadIcons, refreshSiteIcons } from "../shared/appIcons.svelte";
+  import { FADE_MS, LOCK_MS, SUB_LOCK_MS, type Sound, play } from "../shared/sound";
   import Cylinder from "./Cylinder.svelte";
   import UnlockPlate from "./UnlockPlate.svelte";
   import {
@@ -40,11 +42,15 @@
   } from "./intent";
   import { POINTER_WAIT_MS, resolvePlacement } from "./placement";
   import { readPreviewScript } from "./preview";
+  import { type Heard, listen } from "./sounds";
   import { placePlate } from "./unlock";
 
   let tree: GroupItem | null = null;
   let intent = $state<Intent | null>(null);
   let pending: { cursor: Point | null; openedAt: number } | null = null;
+  /** Settings' Sound is on (`wheel://open` says so each time). */
+  let soundOn = false;
+  let heard: Heard = new Map();
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -81,7 +87,7 @@
     return label;
   });
 
-  /** Use `root` from now on, and fetch its app icons before the wheel opens. */
+  /** Use `root` from now on, and fetch its app and site icons before the wheel opens. */
   function setTree(root: GroupItem) {
     tree = root;
     preloadIcons(root);
@@ -106,6 +112,24 @@
     intent = openWheel(tree, result.point, viewport());
   }
 
+  /** Play `kind` if Sound is on: a lock as its cylinder locks into place (or its fade ends), the rest at once. */
+  function hear(kind: Sound) {
+    if (!soundOn) return;
+    const reduced = prefersReducedMotion.current;
+    const delay =
+      kind === "lock" ? (reduced ? FADE_MS : LOCK_MS)
+      : kind === "subLock" ? (reduced ? FADE_MS : SUB_LOCK_MS)
+      : 0;
+    void play(kind, delay);
+  }
+
+  // Cylinders lock in as they open and tick as they turn.
+  $effect(() => {
+    const result = listen(heard, intent?.levels ?? []);
+    heard = result.heard;
+    for (const kind of result.sounds) hear(kind);
+  });
+
   function reset() {
     intent = null;
     pending = null;
@@ -120,6 +144,7 @@
     const depth = intent?.aim.depth ?? 0;
     try {
       await copySecret(id);
+      hear("hammer");
       reset();
     } catch (e) {
       const error = e as VaultError;
@@ -162,13 +187,16 @@
           }, effect.delayMs);
           break;
         case "execute":
+          hear("hammer");
           reset();
           void execute(effect.id);
           break;
         case "copySecret":
+          // The hammer falls once it's copied: a locked vault asks first.
           void copyPassword(effect.id);
           break;
         case "copyUsername":
+          hear("hammer");
           reset();
           void copyUsername(effect.id);
           break;
@@ -246,8 +274,9 @@
     apply(key(intent, event.key, performance.now()));
   }
 
-  function opened(cursor: Point | null) {
+  function opened(cursor: Point | null, click = false) {
     reset();
+    soundOn = click;
     pending = { cursor, openedAt: performance.now() };
     place(null);
     if (pending) waitTimer = setTimeout(() => place(null), POINTER_WAIT_MS);
@@ -294,11 +323,15 @@
         replayPreview();
         return;
       }
-      void onWheelOpen((event) => opened(event.cursor)).then(keep);
+      void onWheelOpen((event) => opened(event.cursor, event.click)).then(keep);
       void onWheelClose(reset).then(keep);
       void onWheelRelease(onRelease).then(keep);
-      // Settings saved: the next open uses the new items.
-      void onTreeChanged(setTree).then(keep);
+      // Settings saved: the next open uses the new items, and site icons
+      // may have been turned on or off.
+      void onTreeChanged((root) => {
+        refreshSiteIcons();
+        setTree(root);
+      }).then(keep);
     });
 
     return () => {

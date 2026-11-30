@@ -9,5 +9,6 @@ pub mod executor;
 pub mod geometry;
 pub mod hold;
 pub mod model;
+pub mod site_icon;
 pub mod triggers;
 pub mod vault;

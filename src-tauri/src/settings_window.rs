@@ -3,6 +3,7 @@
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+use crate::core::geometry::{Size, fit_window};
 use crate::platform::Platform;
 
 pub const LABEL: &str = "settings";
@@ -63,10 +64,11 @@ fn build(app: &AppHandle, tab: Option<Tab>) {
     let platform = app.state::<Platform>();
     platform.overlay.settings_opened(app);
 
+    let (size, smallest) = window_size(app);
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
         .title("vrrl settings")
-        .inner_size(1120.0, 720.0)
-        .min_inner_size(720.0, 520.0)
+        .inner_size(size.width, size.height)
+        .min_inner_size(smallest.width, smallest.height)
         .center();
     if let Some(tab) = tab {
         // Read by the page as it loads (`openingTab` in src/shared/api.ts).
@@ -87,5 +89,30 @@ fn build(app: &AppHandle, tab: Option<Tab>) {
             log::error!("Couldn't open Settings: {e}");
             platform.overlay.settings_closed(app);
         }
+    }
+}
+
+/// The window's size and smallest size: 1120×720 and 720×520 where the
+/// main screen has room, less on a crowded one (a laptop at 150–200%).
+fn window_size(app: &AppHandle) -> (Size, Size) {
+    let preferred = Size {
+        width: 1120.0,
+        height: 720.0,
+    };
+    let minimum = Size {
+        width: 720.0,
+        height: 520.0,
+    };
+    let room = app.primary_monitor().ok().flatten().map(|monitor| {
+        let area = monitor.work_area();
+        let scale = monitor.scale_factor();
+        Size {
+            width: f64::from(area.size.width) / scale,
+            height: f64::from(area.size.height) / scale,
+        }
+    });
+    match room {
+        Some(room) => fit_window(preferred, minimum, room),
+        None => (preferred, minimum),
     }
 }

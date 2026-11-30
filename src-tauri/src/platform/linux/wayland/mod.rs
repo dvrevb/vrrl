@@ -10,6 +10,7 @@ use super::system::LinuxSystem;
 use super::{APP_PICKER_LABEL, DEFAULT_HOTKEY, MODIFIER_LABELS, PASTE_KEY, SHELLS};
 use crate::core::model::SystemAction;
 use crate::platform::file_storage::FileStorage;
+use crate::platform::unix::CurlWeb;
 use crate::platform::{Features, Os, Platform, Session};
 
 /// Wayland has no protocol for showing the desktop.
@@ -54,6 +55,7 @@ pub fn platform() -> Platform {
         clipboard: Box::new(LinuxClipboard::default()),
         input: Box::new(CopyOnlyInput),
         notifier: Box::new(LinuxNotifier),
+        web: Box::new(CurlWeb),
         session_watcher: Box::new(LogindSessionWatcher),
         // Wayland doesn't let apps see or hold back other apps' mouse buttons.
         mouse_hook: None,

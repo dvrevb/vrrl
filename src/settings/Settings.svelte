@@ -18,6 +18,7 @@
     setPreviewVault,
     vaultStatus,
   } from "../shared/api";
+  import { refreshSiteIcons } from "../shared/appIcons.svelte";
   import { showsOn } from "../shared/items";
   import type {
     ConfigView,
@@ -251,6 +252,8 @@
       draft = { ...structuredClone(toDraft(view)), autostart: wanted.autostart };
       attempted = false;
       touched.clear();
+      // New websites get their icons now that they're saved.
+      refreshSiteIcons();
       info = inTauri ? await getPlatformInfo() : { ...info, hotkey: view.settings.hotkey ?? info.defaultHotkey };
       notice =
         view.autostart === wanted.autostart
