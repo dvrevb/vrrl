@@ -119,6 +119,7 @@ unit, `panic = "abort"`, stripped).
 | To | Do |
 |---|---|
 | Open the wheel | Press the shortcut, or run `vrrl --open` |
+| Open it with the mouse | Hold the button chosen in Settings → General, then let go over an item to run it |
 | Pick a chamber | Point at it (the angle picks it), or press 1–9, or the arrow keys |
 | Open a group | Rest on it for a moment, or click it, or press Enter |
 | Run an item | Click it, or press Enter or Space |
@@ -140,6 +141,9 @@ press) on the same chamber.
   is, on the monitor it's on. Groups open smaller cylinders beside their
   chamber, as deep as you nest them, turning away from screen edges and from
   each other.
+- **Or hold a mouse button.** Choose the middle, Back or Forward button:
+  hold it to open the wheel, and let go over an item to run it. A quick
+  click still reaches the app under the pointer.
 - **Muscle memory first.** A chamber's position never shifts as a group
   grows to six. The pointer's angle picks it, and number keys pick it too.
 - **Eight item types:**
@@ -205,6 +209,7 @@ vrrl/
 │       ├── tray.rs             tray icon and menu
 │       ├── actions.rs          running items in the background, icon cache, notifications
 │       ├── passwords.rs        the vault in the running app: timers, events, clipboard
+│       ├── mouse_hold.rs       holding a mouse button to open the wheel
 │       ├── core/               platform-independent logic (no OS code)
 │       └── platform/           every line of OS-specific code
 │           ├── mod.rs          the traits and the Platform struct
@@ -231,7 +236,7 @@ verified in milestones 8 and 9.
 | 3 | Config and Settings: tree editor, forms, atomic save, per-OS defaults | Done |
 | 4 | Actions: launching, scripts, system actions, snippets, app picker and icons | Done |
 | 5 | Vault: encrypted passwords, auto-lock, sensitive clipboard, unlock in the wheel | Built, being tested |
-| 6 | Mouse-hold trigger: hold a mouse button to open, release to run | Planned |
+| 6 | Mouse-hold trigger: hold a mouse button to open, release to run | Built, being tested |
 | 7 | Polish: favicons, low memory while hidden, sound, measurements | Planned |
 | 8 | Linux bring-up (X11 and Wayland) | Planned; code exists and builds in WSL |
 | 9 | macOS bring-up on a real Mac | Planned; code exists, not yet compiled |
@@ -252,8 +257,8 @@ flowchart TB
 
     subgraph RS["Rust: src-tauri/src"]
         CMD["commands.rs<br/>the command surface"]
-        APP["lib.rs, wheel.rs, settings_window.rs,<br/>tray.rs, actions.rs, passwords.rs"]
-        CORE["core/<br/>model, config, defaults, executor,<br/>clipboard, vault, geometry, cli, triggers"]
+        APP["lib.rs, wheel.rs, settings_window.rs, tray.rs,<br/>actions.rs, passwords.rs, mouse_hold.rs"]
+        CORE["core/<br/>model, config, defaults, executor, clipboard,<br/>vault, geometry, cli, triggers, hold"]
         TR["platform/mod.rs<br/>traits and the Platform struct"]
     end
 
@@ -344,6 +349,7 @@ objects below and some per-OS data:
 | `Input` | Paste into the focused app: `Pasted`, or `CopiedOnly` where the system doesn't allow it. |
 | `Notifier` | Desktop notifications, for what happens after the wheel has closed. |
 | `SessionWatcher` | Report the session locking and the computer going to sleep, so the vault can lock. |
+| `MouseHook` | Watch the button chosen for the wheel and hold back the presses it's asked to; pass a quick click on to the app; tell whether a full-screen app is in front. `Platform.mouse_hook` is `None` on Wayland. |
 
 Trait methods return `anyhow::Result` with messages meant for the user
 ("The system cannot find the file specified"); the caller adds what was
@@ -364,6 +370,8 @@ being done ("Couldn't open GitHub").
 | Password copy | plus `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0, `CanUploadToCloudClipboard` = 0 | `CurrentHostOnly`, plus nspasteboard.org concealed and transient types | `x-kde-passwordManagerHint: secret` | same as X11 |
 | Session lock, sleep | hidden window: `WTSRegisterSessionNotification`, `WM_POWERBROADCAST` | `com.apple.screenIsLocked`, `NSWorkspaceWillSleepNotification` | logind `Lock`, `LockedHint`, `PrepareForSleep` | same as X11 |
 | Notifications | WinRT toasts | `osascript` `display notification` | `org.freedesktop.Notifications` | same as X11 |
+| Mouse hold | low-level mouse hook (`WH_MOUSE_LL`) on its own thread, installed only while a button is chosen; clicks passed on with `SendInput`, marked in `dwExtraInfo` | event tap on its own run loop (Accessibility); clicks posted with a marker in `EventSourceUserData` | synchronous passive grab on the root window; clicks passed on with XTest; the release heard through XInput 2 raw events once the wheel has the pointer | not available |
+| Full-screen app in front | `SHQueryUserNotificationState` | a window of the frontmost app covering a display | `_NET_WM_STATE_FULLSCREEN` on the active window | not needed |
 
 D-Bus on Linux goes through `ashpd`'s re-exported zbus 5, the same version
 Tauri's Linux stack uses.
@@ -410,6 +418,40 @@ sequenceDiagram
   put it somewhere.
 - **Settings changes.** Saving in Settings sends the new tree to the wheel
   (`wheel://tree`), so the next open uses it.
+
+### Opening by holding a mouse button
+
+Settings → General can choose the middle, Back or Forward button. The
+platform's `MouseHook` reports its presses and releases on a thread of its
+own, and `core/hold.rs` tells a quick click from a hold:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Pressed: button down (held back from apps)
+    Idle --> Idle: button down while paused, behind a full-screen app, or with the wheel open (left to the app)
+    Pressed --> Idle: let go within the hold time (the click goes on to the app)
+    Pressed --> Holding: still down after the hold time, 250 ms by default (the wheel opens at the pointer)
+    Holding --> Idle: let go (the wheel chooses what's under the pointer)
+```
+
+- **Quick, then slow.** The hook has to answer at once whether to hold an
+  event back (Windows drops a hook that keeps the mouse waiting). So the
+  sink only asks the detector and hands everything else to a timer thread
+  in `mouse_hold.rs`. The timer thread sleeps until a press, opens the
+  wheel when the hold time is up, and passes quick clicks on.
+- **Letting go.** The page never sees the button, so Rust sends
+  `wheel://release`, and `release` in `intent.ts` acts where the pointer
+  is:
+  - Over a chamber, it chooses it as a click would: an item runs, a group
+    opens, Shut down and the like ask for a second click, and a locked
+    password asks for the master password.
+  - Over a hub, or before the pointer has moved, the wheel stays open for
+    clicking.
+  - Outside the wheel, it closes.
+- **Left to the app.** While triggers are paused from the tray, while a
+  full-screen app is in front (if that setting is on), and while the wheel
+  is already open, the button works as if vrrl weren't there.
 
 ### Geometry
 
@@ -598,7 +640,10 @@ is synced too.
     "hotkey": null,
     "restoreClipboard": true,
     "clipboardClearSeconds": 20,
-    "vaultLockMinutes": 15
+    "vaultLockMinutes": 15,
+    "mouseButton": null,
+    "holdMilliseconds": 250,
+    "pauseInFullscreen": true
   },
   "root": {
     "id": "root",
@@ -643,6 +688,9 @@ is synced too.
 - **`hotkey`.** It is stored as a Tauri accelerator (`Ctrl+Alt+Space`). `null`
   means the platform's default, so a copied config still gets the right
   one on another OS.
+- **`mouseButton`.** `middle`, `back`, `forward`, or `null` for none. It is
+  ignored where the system can't watch the mouse (Wayland), so a copied
+  config is fine there too.
 - **New settings.** A newly added setting gets a serde default, so older
   files keep loading without a layout version bump.
 - **App paths:**
@@ -687,6 +735,7 @@ again on save (`core::config::validate`). They check:
 - a system action is available
 - the shortcut has a modifier other than Shift
 - the vault timers are in range
+- the hold time is in range (150 to 1500 ms), when a mouse button is chosen
 - with the vault unlocked, every password item has a password
 
 Items for other systems are checked on those systems.
@@ -1420,7 +1469,6 @@ fake disk and clipboard:
 - **Errors** reach the frontend as `{kind, message}`.
 
 ## Settings
-## Settings
 
 Three tabs:
 
@@ -1444,6 +1492,9 @@ Three tabs:
   - The shortcut (recorded by pressing it). With the portal, it's set in the
     desktop's settings; without one, Settings explains how to bind
     `vrrl --open`.
+  - The mouse button that opens the wheel, how long to hold it, and
+    whether to leave it alone while a full-screen app is in front. Shown
+    only where the system lets apps watch the mouse.
   - Putting the clipboard back after a snippet, starting at sign-in, and
     where config.json is.
 
@@ -1461,8 +1512,9 @@ Saving does, in order:
 2. Rebind the shortcut if it changed.
 3. Write config.json.
 4. Send the wheel its new tree.
-5. Turn starting at sign-in on or off.
-6. Update the vault.
+5. Watch the mouse button chosen, with its hold time.
+6. Turn starting at sign-in on or off.
+7. Update the vault.
 
 A shortcut another app holds fails the save only when the shortcut itself
 was changed.
@@ -1481,7 +1533,8 @@ was changed.
 - **Tray menu:**
   - Open wheel, Settings
   - Lock vault
-  - Pause triggers (the shortcut does nothing while checked)
+  - Pause triggers (the shortcut and the mouse button do nothing while
+    checked)
   - Quit
 - **Closing windows.** Closing the last window doesn't quit; only **Quit**
   does.
@@ -1559,7 +1612,7 @@ state to look at or screenshot.
 | Page | Parameters |
 |---|---|
 | Wheel `/` | `at=640,400` (open position), `moves=553,450;400,478` (pointer moves, each followed by enough time for sub-wheels), `keys=1,1` (keys pressed), `bg=%23e8e8e8` (background), `vault=missing\|locked\|unlocked\|unreadable` |
-| Settings `/settings.html` | `tab=wheel\|vault\|general`, `select=<item id>`, `add=<type>`, `rename=<text>`, `attempt=1` (try to save), `problem=1` (pretend config.json was broken), `mode=portal\|external`, `pick=<search>` (open the app picker), `vault=…`, `master=<text>` (type a new master password, to see its rating) |
+| Settings `/settings.html` | `tab=wheel\|vault\|general`, `select=<item id>`, `add=<type>`, `rename=<text>`, `attempt=1` (try to save), `problem=1` (pretend config.json was broken), `mode=portal\|external`, `pick=<search>` (open the app picker), `vault=…`, `master=<text>` (type a new master password, to see its rating), `mouse=middle\|back\|forward` (choose the mouse button) |
 
 Examples:
 - `/?at=640,460&keys=1,1` chooses the first password and shows the
@@ -1618,12 +1671,15 @@ What the tests cover:
   - the executor for every item type, and the snippet flow with and
     without a change counter
   - the clipboard guard
+  - telling a quick click of the mouse button from a hold
   - the vault: round trips, wrong passwords, a changed byte anywhere,
     header parsing, key-setting limits, fresh nonces, idle locking,
     changing the master password, starting over
 - **Rust platform helpers** that need no OS:
   - script command lines and PowerShell's CLIXML
   - `.desktop` `Exec` parsing, POSIX quoting, the Linux terminal order
+  - which mouse button a Windows hook message is about, the X button
+    numbers and the grab's modifier states
 - **Frontend pure modules:**
   - the intent state machine, geometry, placement, plate placement
   - tree edits, validation, shortcut recording
@@ -1634,11 +1690,14 @@ dark themes, then in the real app.
 
 ## Known limits
 
-- **Windows.** Pasting doesn't reach windows running as administrator
-  (UIPI) unless vrrl runs elevated too.
+- **Windows.** Pasting and the mouse button don't reach windows running as
+  administrator (UIPI) unless vrrl runs elevated too.
+- **The mouse button.** Apps no longer get drags with the button chosen: a
+  middle-button autoscroll or pan opens the wheel instead. A quick click
+  still reaches them, a moment later than before.
 - **macOS:**
-  - Needs Accessibility (paste, media keys, the lock shortcut) and
-    Automation (System Events, Finder).
+  - Needs Accessibility (paste, media keys, the lock shortcut, the mouse
+    button) and Automation (System Events, Finder).
   - Transparency uses a private API, so vrrl can't go in the Mac App
     Store.
   - Ad-hoc signed builds lose their permissions on every rebuild.
@@ -1648,6 +1707,7 @@ dark themes, then in the real app.
 - **Linux Wayland** (best effort; features the compositor forbids degrade
   openly):
   - Snippets are copied, not pasted.
+  - No mouse button opens the wheel: apps can't watch other apps' mouse.
   - The wheel opens where the pointer first moves.
   - There's no always-on-top (a full-screen overlay is used instead).
   - Focus return is up to the compositor.

@@ -160,3 +160,19 @@ toggles, a blue accent). What changed and why:
   readers hear it change. Screenshots: light with `password123`, dark
   with a three-word passphrase, and the fair line; the note fits the
   field's column without crowding Repeat it.
+
+## Milestone 6 additions
+
+- General gains **Mouse button** under the shortcut, shown only where
+  `features.mouseHold` is set: a plain select (None, Middle button, Back
+  button, Forward button), no toggle switch. Its note says what holding
+  does and that a quick click still reaches the app. The middle button
+  adds one more line: apps no longer get middle-button drags.
+- With a button chosen, a **Hold for [250] milliseconds** row appears,
+  read as a sentence like the vault timers, and under it the checkbox
+  "Not while a full-screen app or game is in front" (on by default). Both
+  are hidden, and the time isn't validated, while the button is None.
+- The rows sit 16 px apart, closer than General's 28 px sections, so the
+  button and its timing read as one setting.
+- Not yet screenshotted: no headless browser was available in this
+  session. Check in the real app, light and dark.
