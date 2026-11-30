@@ -131,6 +131,11 @@ These revise the first draft in the plan:
   | A cylinder turns | one light tick (35%, 3.4 and 5.3 kHz, 6 ms ring) per turn | at once |
   | An item is chosen | the hammer: one firmer, lower strike (1.65 and 2.7 kHz, 20 ms ring) | at once, as the wheel closes |
 
+  A richer version was tried and dropped: six modes per strike at a struck
+  steel bar's ratios, a body thump, random variation, a whirr under the
+  spin. In the real app it sounded like glass, too ringy; the two-partial
+  strikes sound more like a gun.
+
   Under reduced motion, the locks play at the end of the 120 ms fade.
   Aiming at a chamber stays silent: a tick per chamber swept past was
   offered and turned down as too chatty. A password's hammer falls once
