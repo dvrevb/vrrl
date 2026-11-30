@@ -19,7 +19,7 @@ CPU while hidden, and a small install.
 | | Size |
 |---|---|
 | `vrrl.exe` | 5.1 MB (5,086,720 bytes) |
-| Installer | not built yet (bundling downloads NSIS) |
+| Installer (NSIS, `vrrl_0.1.0_x64-setup.exe`) | 2.4 MB (2,474,026 bytes) |
 
 | Process | CPU, average | CPU, highest sample | Private memory |
 |---|---|---|---|
@@ -47,4 +47,3 @@ counted apart).
   the wheel covers the screen, so this needs someone at the computer.
 - `vrrl.exe` with the mouse button set to None, to confirm the hook
   explains its spikes.
-- The installer's size (`npm run tauri build`).

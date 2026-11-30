@@ -109,10 +109,61 @@ a state to look at.
 npm run tauri build
 ```
 
-The bundles land in `src-tauri/target/release/bundle/`: MSI and NSIS on
-Windows, `.deb`, `.rpm` and AppImage on Linux, `.app` and `.dmg` on macOS.
-The release profile is tuned for size (`opt-level = "s"`, LTO, one codegen
-unit, `panic = "abort"`, stripped).
+The bundles land in `src-tauri/target/release/bundle/`: an NSIS installer
+on Windows (`nsis/vrrl_<version>_x64-setup.exe`, about 2.4 MB), `.deb`,
+`.rpm` and AppImage on Linux, `.app` and `.dmg` on macOS. The release
+profile is tuned for size (`opt-level = "s"`, LTO, one codegen unit,
+`panic = "abort"`, stripped). `npm run tauri bundle` packages an existing
+release build again without rebuilding it.
+
+**The Windows installer.** `tauri.windows.conf.json` builds only the NSIS
+installer (an MSI would need WiX, and administrator rights to install).
+The first build downloads NSIS into Tauri's tools folder.
+- It installs for you alone, into `%LOCALAPPDATA%\vrrl`, without asking
+  for administrator rights. It adds a Start menu shortcut, and a desktop
+  one unless you untick it on the last page. A running vrrl is closed
+  first.
+- Uninstalling (Windows Settings → Apps) removes the app, its shortcuts
+  and the "Start at sign-in" entry, including the on/off state Windows
+  keeps for it (`installer-hooks.nsh`).
+- Your items and the vault stay in `%APPDATA%\com.vrrl.launcher`, unless
+  you tick "Delete the application data" in the uninstaller, which deletes
+  the vault too.
+- To update, run a new installer over the installed vrrl; there's no need
+  to uninstall first. For the same version (`version` in
+  `tauri.conf.json`) it offers "Add/Reinstall components": keep that. For
+  a newer one it suggests "Uninstall before installing": choose "Do not
+  uninstall" instead. Both replace the app in place and keep your items,
+  the vault and "Start at sign-in". Uninstalling first works too, but
+  leave "Delete the application data" unticked, and turn "Start at
+  sign-in" back on afterwards, since the uninstall removes it.
+- `npm run tauri dev` uses the same folders, so the installed app opens
+  with the items you made while developing. "Start at sign-in" starts
+  whichever `vrrl.exe` turned it on: if a development build did, turn it
+  off and on again in the installed app.
+
+**Keep your user folder out of the build.** Rust writes source paths into
+the binary for its error messages, and the paths of downloaded crates
+start with your user folder (`C:\Users\<you>\.cargo\registry\…`), so a
+build you share carries your Windows user name. To have them start with
+`~` instead, create `.cargo/config.toml` in the vrrl folder:
+
+```toml
+[build]
+rustflags = ["--remap-path-prefix", 'C:\Users\<you>=~']
+```
+
+Then add the line `/.cargo/config.toml` to `.git/info/exclude`, which
+stays on your PC, so your user name never reaches the repository. (Your
+own `%USERPROFILE%\.cargo\config.toml` works too, for every Rust project.)
+The next build recompiles everything once. To check, search the binary for
+your user name: `rg -a -c "<you>" src-tauri/target/release/vrrl.exe`
+prints nothing when it's gone.
+
+To check a build on VirusTotal without sharing it, search for its hash
+(`certutil -hashfile <file> SHA256`) instead of uploading it: uploaded
+files go to the antivirus vendors, and VirusTotal's paying customers can
+download them.
 
 **Signing (Windows).** The builds aren't signed yet, so SmartScreen says
 "Windows protected your PC" (More info → Run anyway). That's fine on your
@@ -135,6 +186,14 @@ Since 2023 the key must live on a hardware token or in the issuer's cloud,
 not in a file. Even signed, SmartScreen may warn until downloads build the
 publisher's reputation. A self-signed certificate only helps for testing.
 Prices and eligibility change, so check the current offers.
+
+Unsigned, the installer is also flagged by a few antivirus engines that
+judge files by machine learning (on 2026-11-30: Arctic Wolf, DeepInstinct
+and SecureAge on VirusTotal). They see a new, unsigned NSIS installer
+for an app that hooks the mouse, sends key presses, reads the clipboard
+and starts at sign-in, which is also what spyware does. These are false
+positives; each vendor has a form to report one. Signing, and the
+reputation it builds, is what makes them go away.
 
 ### Use it
 
