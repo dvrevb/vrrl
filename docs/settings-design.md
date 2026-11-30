@@ -195,5 +195,6 @@ toggles, a blue accent). What changed and why:
   when that's smaller. A 1080p screen at 150% has about 1280×672, so the
   window opens 604 px tall instead of running under the taskbar; at 200%,
   864×464, with the smallest size capped to match.
-- Not yet screenshotted: check the rows in the real app, light and dark,
-  and the window at 150% and 200%.
+- Checked in the real app on Windows: website icons appear once saved,
+  the window and the wheel follow the display's scaling, and the window
+  fits at 150% and 200%. Not screenshotted.

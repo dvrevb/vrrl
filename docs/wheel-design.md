@@ -148,9 +148,9 @@ These revise the first draft in the plan:
 - **Reduced motion, checked.** Every motion honours it: the spin-in becomes
   the fade, paged cylinders index without turning, the plate fades without
   its drop, and Settings' dragged rows don't slide. Nothing else animates.
-- Not yet screenshotted: no headless browser was available in this
-  session. Check website icons on the root and a sub-wheel, at 100% and
-  200%, in the real app.
+- Checked in the real app on Windows: website icons on the wheel, and the
+  wheel scaling with the display. Not screenshotted: no headless browser
+  was available.
 
 ## Easter egg
 

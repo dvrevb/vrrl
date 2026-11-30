@@ -36,6 +36,10 @@ CPU while hidden, and a small install.
   hold button is chosen; the samples weren't taken with the button set to
   None, so that's not confirmed.
 
+Checked by hand in Task Manager: 13.8 MB for vrrl at idle, in line with
+the 17.5 MB private memory of `vrrl.exe` above (the WebView2 processes are
+counted apart).
+
 ## Still to measure
 
 - The hidden wheel's memory after it has been opened and closed once, when

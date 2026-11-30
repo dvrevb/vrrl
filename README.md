@@ -240,9 +240,9 @@ verified in milestones 8 and 9.
 | 2 | Wheel UI: cylinders, nesting, spin, keyboard, edge flipping | Done |
 | 3 | Config and Settings: tree editor, forms, atomic save, per-OS defaults | Done |
 | 4 | Actions: launching, scripts, system actions, snippets, app picker and icons | Done |
-| 5 | Vault: encrypted passwords, auto-lock, sensitive clipboard, unlock in the wheel | Built, being tested |
-| 6 | Mouse-hold trigger: hold a mouse button to open, release to run | Built, being tested |
-| 7 | Polish: website icons, low memory while hidden, sound, measurements | Built, being tested |
+| 5 | Vault: encrypted passwords, auto-lock, sensitive clipboard, unlock in the wheel | Done |
+| 6 | Mouse-hold trigger: hold a mouse button to open, release to run | Done |
+| 7 | Polish: website icons, low memory while hidden, sound, measurements | Done |
 | 8 | Linux bring-up (X11 and Wayland) | Planned; code exists and builds in WSL |
 | 9 | macOS bring-up on a real Mac | Planned; code exists, not yet compiled |
 
