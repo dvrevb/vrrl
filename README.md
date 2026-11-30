@@ -114,6 +114,28 @@ Windows, `.deb`, `.rpm` and AppImage on Linux, `.app` and `.dmg` on macOS.
 The release profile is tuned for size (`opt-level = "s"`, LTO, one codegen
 unit, `panic = "abort"`, stripped).
 
+**Signing (Windows).** The builds aren't signed yet, so SmartScreen says
+"Windows protected your PC" (More info → Run anyway). That's fine on your
+own PC; it matters only once vrrl is shared. To sign, get a code-signing
+certificate and tell Tauri about it in `tauri.windows.conf.json`
+(`bundle.windows.certificateThumbprint`, or `signCommand` for a cloud
+signing service, plus a `timestampUrl`); `tauri build` then signs
+`vrrl.exe`, the installer and the uninstaller with Microsoft's `signtool`.
+Ways to get one:
+- **Certum Open Source Developer**: the cheapest paid route for an
+  individual, if the repository is public.
+- **Azure Trusted Signing**: about $10 a month, open only in some
+  countries.
+- **A certificate authority** (Sectigo, SSL.com, DigiCert): roughly
+  $100–500 a year.
+- **SignPath Foundation**: free for open source, but signs builds made on
+  GitHub Actions.
+
+Since 2023 the key must live on a hardware token or in the issuer's cloud,
+not in a file. Even signed, SmartScreen may warn until downloads build the
+publisher's reputation. A self-signed certificate only helps for testing.
+Prices and eligibility change, so check the current offers.
+
 ### Use it
 
 | To | Do |
