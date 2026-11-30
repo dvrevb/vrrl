@@ -14,6 +14,7 @@
     onVaultStatus,
     onWheelClose,
     onWheelOpen,
+    onWheelRelease,
     openSettings,
     setPreviewVault,
     vaultStatus,
@@ -32,6 +33,7 @@
     key,
     openWheel,
     pointerMove,
+    release,
     scrollWheel,
     secondary,
     tick,
@@ -204,6 +206,11 @@
     else place(point(event));
   }
 
+  /** The mouse button held to open the wheel was let go (Rust saw it, not the page). */
+  function onRelease() {
+    if (intent && !unlock) apply(release(intent, performance.now()));
+  }
+
   function onContextMenu(event: MouseEvent) {
     event.preventDefault();
     if (intent && !unlock) apply(secondary(intent, point(event), performance.now()));
@@ -289,6 +296,7 @@
       }
       void onWheelOpen((event) => opened(event.cursor)).then(keep);
       void onWheelClose(reset).then(keep);
+      void onWheelRelease(onRelease).then(keep);
       // Settings saved: the next open uses the new items.
       void onTreeChanged(setTree).then(keep);
     });

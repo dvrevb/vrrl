@@ -23,7 +23,7 @@ use tauri::{AppHandle, WebviewWindow};
 
 use crate::core::geometry::{MonitorArea, Point};
 pub use crate::core::model::Os;
-use crate::core::model::{Shell, SystemAction};
+use crate::core::model::{MouseButton, Shell, SystemAction};
 
 mod common;
 mod file_storage;
@@ -165,6 +165,33 @@ pub trait Hotkey: Send + Sync {
 
     /// The shortcut as currently bound, when known.
     fn bound(&self) -> Option<String>;
+}
+
+/// Called by a `MouseHook` when the watched button goes down (`true`) or up
+/// (`false`), on the hook's own thread. Returns whether to hold the event
+/// back from apps. It must return quickly: Windows drops a hook that keeps
+/// the mouse waiting.
+pub type HoldSink = Arc<dyn Fn(bool) -> bool + Send + Sync + 'static>;
+
+/// Holding a mouse button to open the wheel. `Platform::mouse_hook` is
+/// `None` where apps can't watch the mouse (Wayland).
+pub trait MouseHook: Send + Sync {
+    /// Report `button`'s presses and releases to `sink` from now on, holding
+    /// back those it asks to. `None` stops watching. Replaces what was
+    /// watched before.
+    fn watch(&self, button: Option<MouseButton>, sink: HoldSink) -> anyhow::Result<()>;
+
+    /// The wheel opened for a press that's still held: until it's released,
+    /// the pointer moves over the wheel as usual. The release still goes to
+    /// the sink.
+    fn holding(&self) {}
+
+    /// Click `button` where the pointer is: the quick click the hook held
+    /// back, for the app under the pointer. The hook lets it through.
+    fn click(&self, button: MouseButton) -> anyhow::Result<()>;
+
+    /// Whether a full-screen app (a game, a video, a presentation) is in front.
+    fn fullscreen_in_front(&self) -> bool;
 }
 
 /// An app item to start. Paths arrive with `~` already expanded.
@@ -362,6 +389,8 @@ pub struct Platform {
     pub input: Box<dyn Input>,
     pub notifier: Box<dyn Notifier>,
     pub session_watcher: Box<dyn SessionWatcher>,
+    /// `None` where `features.mouse_hold` is false.
+    pub mouse_hook: Option<Box<dyn MouseHook>>,
 }
 
 impl Platform {
@@ -421,6 +450,12 @@ mod tests {
         let info = platform.info();
         assert_eq!(info.hotkey_mode, HotkeyMode::Native);
         assert_eq!(info.hotkey.as_deref(), Some("Ctrl+Alt+Space"));
+    }
+
+    #[test]
+    fn this_platform_offers_mouse_hold_only_with_a_hook() {
+        let platform = detect();
+        assert_eq!(platform.features.mouse_hold, platform.mouse_hook.is_some());
     }
 
     #[test]

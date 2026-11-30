@@ -340,7 +340,8 @@ impl SessionWatcher for FakeSessionWatcher {
     }
 }
 
-/// A Windows-like platform with a bound `Ctrl+Alt+Space` hotkey.
+/// A Windows-like platform with a bound `Ctrl+Alt+Space` hotkey and no
+/// mouse hook.
 pub fn platform() -> Platform {
     Platform {
         os: Os::Windows,
@@ -348,7 +349,7 @@ pub fn platform() -> Platform {
         features: Features {
             cursor_position: true,
             focus_restore: true,
-            mouse_hold: true,
+            mouse_hold: false,
             paste: true,
         },
         modifier_labels: ModifierLabels {
@@ -375,5 +376,6 @@ pub fn platform() -> Platform {
         input: Box::new(FakeInput::copying_only()),
         notifier: Box::new(FakeNotifier::default()),
         session_watcher: Box::new(FakeSessionWatcher),
+        mouse_hook: None,
     }
 }

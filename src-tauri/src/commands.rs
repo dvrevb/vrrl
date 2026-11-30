@@ -16,7 +16,7 @@ use crate::core::vault::{self, VaultError};
 use crate::passwords::{self, Passwords};
 use crate::platform::{HotkeyMode, InstalledApp, Platform, PlatformInfo};
 use crate::settings_window::Tab;
-use crate::{actions, settings_window, wheel};
+use crate::{actions, mouse_hold, settings_window, wheel};
 
 #[tauri::command]
 pub fn get_platform_info(platform: State<'_, Platform>) -> PlatformInfo {
@@ -242,10 +242,10 @@ pub enum SaveError {
 }
 
 /// Check, write and apply Settings' edits: the wheel gets the new tree, the
-/// shortcut moves to the new keys, and starting at sign-in follows the
-/// choice. Returns the config as now saved. If starting at sign-in couldn't
-/// be changed, everything else is still saved and the returned `autostart`
-/// shows what the OS kept.
+/// shortcut moves to the new keys, the mouse button and its timing apply,
+/// and starting at sign-in follows the choice. Returns the config as now
+/// saved. If starting at sign-in couldn't be changed, everything else is
+/// still saved and the returned `autostart` shows what the OS kept.
 ///
 /// `secrets` holds the passwords entered for password items, by their
 /// `secretRef`. They go into the vault, which must be unlocked for them,
@@ -298,6 +298,7 @@ pub fn save_config(
         });
     }
 
+    let new_settings = edited.settings.clone();
     let previous_hotkey = platform.hotkey.bound();
     let hotkey = edited.settings.hotkey.as_deref().unwrap_or(platform.default_hotkey).to_owned();
     let rebind = platform.hotkey.mode() == HotkeyMode::Native && previous_hotkey.as_deref() != Some(hotkey.as_str());
@@ -326,6 +327,7 @@ pub fn save_config(
     };
     log::info!("Saved {}", config.path().display());
     wheel::tree_changed(&app, &wheel_tree);
+    mouse_hold::apply(&app, &new_settings);
     set_autostart(&app, autostart);
 
     // The vault last: if it fails, the items are saved and saving again

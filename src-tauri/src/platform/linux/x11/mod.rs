@@ -1,6 +1,7 @@
 //! Linux X11 session.
 
 mod input;
+mod mouse_hook;
 mod overlay;
 
 use super::clipboard::{LinuxClipboard, LinuxNotifier};
@@ -37,5 +38,6 @@ pub fn platform() -> Platform {
         input: Box::new(input::X11Input),
         notifier: Box::new(LinuxNotifier),
         session_watcher: Box::new(LogindSessionWatcher),
+        mouse_hook: Some(Box::new(mouse_hook::X11MouseHook::default())),
     }
 }

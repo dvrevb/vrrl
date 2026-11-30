@@ -216,7 +216,7 @@
   async function reveal(problem: Problem) {
     if (problem.itemId === null) {
       const field = problem.field;
-      tab = field === "hotkey" ? "general" : field === "root" ? "wheel" : "vault";
+      tab = field === "hotkey" || field === "holdMilliseconds" ? "general" : field === "root" ? "wheel" : "vault";
       await tick();
       if (field === "hotkey") document.querySelector<HTMLElement>(".hotkey button")?.focus();
       else document.getElementById(`field-${field}`)?.focus();
@@ -330,6 +330,7 @@
     if (preview.rename !== null && located) located.item.label = preview.rename;
     if (preview.attempt) void save();
     if (preview.master !== null) void typeNewMasterPassword(preview.master);
+    if (preview.mouse && draft) draft.settings.mouseButton = preview.mouse;
   }
 
   /** Browser preview only: type into the first new-master-password field. */

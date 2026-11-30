@@ -15,8 +15,10 @@
 //   that search typed (`pick=` for none)
 // - `master=<text>`: type that into the Vault tab's new-master-password
 //   field, to see its strength rating (with `tab=vault&vault=missing`)
+// - `mouse=middle|back|forward`: choose that mouse button for the wheel
+//   (with `tab=general`; leaves unsaved changes)
 
-import type { HotkeyMode, VaultState } from "../shared/types";
+import type { HotkeyMode, MouseButton, VaultState } from "../shared/types";
 import type { AddableType } from "./tree";
 
 export type Tab = "wheel" | "vault" | "general";
@@ -39,17 +41,21 @@ export interface SettingsPreview {
   pick: string | null;
   /** Typed into the new-master-password field, or null to leave it empty. */
   master: string | null;
+  /** The mouse button chosen for the wheel, or null to leave the setting. */
+  mouse: MouseButton | null;
 }
 
 const ADDABLE = new Set(["group", "website", "app", "path", "script", "snippet", "system", "password"]);
 const MODES = new Set(["native", "portal", "external"]);
 const VAULT_STATES = new Set(["missing", "locked", "unlocked", "unreadable"]);
+const MOUSE_BUTTONS = new Set(["middle", "back", "forward"]);
 
 export function readSettingsPreview(search: string): SettingsPreview {
   const params = new URLSearchParams(search);
   const add = params.get("add");
   const mode = params.get("mode");
   const vault = params.get("vault");
+  const mouse = params.get("mouse");
   return {
     tab: asTab(params.get("tab")) ?? "wheel",
     vault: vault && VAULT_STATES.has(vault) ? (vault as VaultState) : null,
@@ -61,5 +67,6 @@ export function readSettingsPreview(search: string): SettingsPreview {
     mode: mode && MODES.has(mode) ? (mode as HotkeyMode) : null,
     pick: params.get("pick"),
     master: params.get("master"),
+    mouse: mouse && MOUSE_BUTTONS.has(mouse) ? (mouse as MouseButton) : null,
   };
 }

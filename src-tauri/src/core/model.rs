@@ -24,6 +24,17 @@ impl Os {
     }
 }
 
+/// A mouse button that opens the wheel when held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MouseButton {
+    Middle,
+    /// The side button browsers go back with (X1).
+    Back,
+    /// The side button browsers go forward with (X2).
+    Forward,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {

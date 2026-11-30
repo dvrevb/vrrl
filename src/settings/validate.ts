@@ -43,6 +43,8 @@ const blank = (value: string | undefined) => !value?.trim();
 export const CLEAR_SECONDS = { min: 5, max: 600 };
 /** What `vaultLockMinutes` may be (`LOCK_MINUTES` in core/config.rs). */
 export const LOCK_MINUTES = { min: 1, max: 1440 };
+/** What `holdMilliseconds` may be (`HOLD_MILLISECONDS` in core/config.rs). */
+export const HOLD_MILLISECONDS = { min: 150, max: 1500 };
 
 const inRange = (value: number, range: { min: number; max: number }) =>
   Number.isInteger(value) && value >= range.min && value <= range.max;
@@ -75,6 +77,14 @@ export function validateConfig(
       itemId: null,
       field: "vaultLockMinutes",
       message: `Enter a number of minutes from ${LOCK_MINUTES.min} to ${LOCK_MINUTES.max}.`,
+    });
+  }
+  // Hidden while no button is chosen, so only checked then.
+  if (settings.mouseButton !== null && !inRange(settings.holdMilliseconds, HOLD_MILLISECONDS)) {
+    problems.push({
+      itemId: null,
+      field: "holdMilliseconds",
+      message: `Enter a number of milliseconds from ${HOLD_MILLISECONDS.min} to ${HOLD_MILLISECONDS.max}.`,
     });
   }
   const check = (item: Item, isRoot: boolean) => {

@@ -55,5 +55,7 @@ pub fn platform() -> Platform {
         input: Box::new(CopyOnlyInput),
         notifier: Box::new(LinuxNotifier),
         session_watcher: Box::new(LogindSessionWatcher),
+        // Wayland doesn't let apps see or hold back other apps' mouse buttons.
+        mouse_hook: None,
     }
 }

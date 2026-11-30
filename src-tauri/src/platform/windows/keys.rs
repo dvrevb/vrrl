@@ -61,7 +61,8 @@ fn key(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-fn send(inputs: &[INPUT]) -> anyhow::Result<()> {
+/// Send synthesized keyboard or mouse input.
+pub(super) fn send(inputs: &[INPUT]) -> anyhow::Result<()> {
     // SAFETY: `inputs` is a valid slice of keyboard inputs.
     let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
     if sent as usize != inputs.len() {

@@ -47,6 +47,9 @@ export const fixtureSettings: Settings = {
   restoreClipboard: true,
   clipboardClearSeconds: 20,
   vaultLockMinutes: 15,
+  mouseButton: null,
+  holdMilliseconds: 250,
+  pauseInFullscreen: true,
 };
 
 /** The browser preview's vault: locked, holding the fixture tree's passwords. */

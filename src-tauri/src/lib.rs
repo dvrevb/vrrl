@@ -1,6 +1,7 @@
 mod actions;
 mod commands;
 mod core;
+mod mouse_hold;
 mod passwords;
 mod platform;
 mod settings_window;
@@ -74,6 +75,7 @@ pub fn run() {
             wheel::create(&handle)?;
             tray::create(&handle)?;
             register_hotkey(&handle);
+            mouse_hold::start(&handle);
             passwords::watch_session(&handle);
 
             let args: Vec<String> = std::env::args_os()

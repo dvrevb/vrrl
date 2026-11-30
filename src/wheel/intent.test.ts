@@ -12,6 +12,7 @@ import {
   needsConfirmation,
   openWheel,
   pointerMove,
+  release,
   scrollWheel,
   secondary,
   tick,
@@ -354,6 +355,61 @@ describe("clicking", () => {
     pointerMove(s, toward(center, 1, 6, 100), 0);
     key(s, "ArrowRight", 10);
     expect(click(s, toward(center, 1, 6, 101), 20)).toEqual([{ type: "execute", id: "l1" }]);
+  });
+});
+
+describe("letting go of a held mouse button", () => {
+  it("runs the leaf under the pointer", () => {
+    const s = open();
+    pointerMove(s, toward(center, 1, 6, 100), 0);
+    expect(release(s, 50)).toEqual([{ type: "execute", id: "l1" }]);
+  });
+
+  it("runs a leaf in a sub-wheel the hold opened", () => {
+    const s = open();
+    hoverOpen(s, 0);
+    pointerMove(s, toward(s.levels[1]!.center, 2, 6, 60), 200);
+    expect(release(s, 250)).toEqual([{ type: "execute", id: "a3" }]);
+  });
+
+  it("opens a group let go over before its hover delay, and stays open", () => {
+    const s = open();
+    pointerMove(s, toward(center, 0, 6, 100), 0);
+    expect(release(s, 50)).toEqual([]);
+    expect(s.levels).toHaveLength(2);
+  });
+
+  it("stays open when the pointer never moved", () => {
+    const s = open();
+    expect(release(s, 50)).toEqual([]);
+    expect(s.levels).toHaveLength(1);
+  });
+
+  it("stays open over the root's hub instead of opening Settings", () => {
+    const s = open();
+    pointerMove(s, { x: center.x + 10, y: center.y }, 0);
+    expect(release(s, 50)).toEqual([]);
+  });
+
+  it("closes when let go in empty space", () => {
+    const s = open();
+    pointerMove(s, { x: 5, y: 5 }, 0);
+    expect(release(s, 50)).toEqual([{ type: "close" }]);
+  });
+
+  it("asks again before shutting down", () => {
+    const power = group("root", [{ type: "system", id: "off", label: "Shut down", action: "shutdown" }]);
+    const s = openWheel(power, center, viewport);
+    pointerMove(s, toward(center, 0, s.levels[0]!.chambers, 100), 0);
+    expect(release(s, 50)).toEqual([]);
+    expect(s.armed).toEqual({ depth: 0, slot: 0, byKey: false });
+  });
+
+  it("copies a password through Rust", () => {
+    const vault = group("root", [{ type: "password", id: "bank", label: "Bank", secretRef: "r1" }]);
+    const s = openWheel(vault, center, viewport);
+    pointerMove(s, toward(center, 0, s.levels[0]!.chambers, 100), 0);
+    expect(release(s, 50)).toEqual([{ type: "copySecret", id: "bank" }]);
   });
 });
 

@@ -104,6 +104,9 @@ export interface PlatformInfo {
   systemActions: SystemAction[];
 }
 
+/** A mouse button that opens the wheel when held. Back and Forward are the side buttons. */
+export type MouseButton = "middle" | "back" | "forward";
+
 /** The settings stored in config.json. */
 export interface Settings {
   /** The wheel's shortcut (`Ctrl+Alt+Space`), or null for the platform default. */
@@ -114,6 +117,12 @@ export interface Settings {
   clipboardClearSeconds: number;
   /** How long the vault stays unlocked without being used (1–1440). */
   vaultLockMinutes: number;
+  /** The mouse button that opens the wheel when held, or null for none. */
+  mouseButton: MouseButton | null;
+  /** How long the mouse button is held before the wheel opens (150–1500). */
+  holdMilliseconds: number;
+  /** Leave the mouse button to the app while a full-screen app is in front. */
+  pauseInFullscreen: boolean;
 }
 
 export type VaultState = "missing" | "locked" | "unlocked" | "unreadable";

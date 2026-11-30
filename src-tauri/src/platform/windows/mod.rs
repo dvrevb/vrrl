@@ -6,6 +6,7 @@ mod com;
 mod icons;
 mod keys;
 mod launch;
+mod mouse_hook;
 mod notify;
 mod overlay;
 mod session;
@@ -48,5 +49,6 @@ pub fn platform() -> Platform {
         input: Box::new(clipboard::WindowsInput),
         notifier: Box::new(notify::WindowsNotifier),
         session_watcher: Box::new(session::WindowsSessionWatcher),
+        mouse_hook: Some(Box::new(mouse_hook::WindowsMouseHook::default())),
     }
 }

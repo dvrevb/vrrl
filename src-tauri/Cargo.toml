@@ -83,11 +83,14 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 # re-exported zbus also serves MPRIS and notifications.
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts", "screenshot"] }
 futures-util = "0.3.34"
-x11rb = { version = "0.13", features = ["xtest"] }
+# xinput: raw button releases while the wheel has the pointer (mouse hold).
+x11rb = { version = "0.13", features = ["xinput", "xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
+# Already under objc2-core-graphics; named for the mouse tap's run loop.
+objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-foundation = "0.3"

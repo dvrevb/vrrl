@@ -1,9 +1,17 @@
 <script lang="ts">
-  // The wheel's shortcut, the clipboard after pasting, starting at sign-in,
-  // and where the config lives.
+  // The wheel's shortcut, the mouse button that opens it, the clipboard
+  // after pasting, starting at sign-in, and where the config lives.
   // How the shortcut is set depends on the platform's hotkey mode.
-  import type { PlatformInfo, Settings } from "../shared/types";
+  import type { MouseButton, PlatformInfo, Settings } from "../shared/types";
   import { acceleratorFor, formatAccelerator, isModifierOnly } from "./hotkey";
+  import { HOLD_MILLISECONDS } from "./validate";
+
+  const MOUSE_BUTTONS: [MouseButton | null, string][] = [
+    [null, "None"],
+    ["middle", "Middle button"],
+    ["back", "Back button"],
+    ["forward", "Forward button"],
+  ];
 
   interface Props {
     settings: Settings;
@@ -107,6 +115,68 @@
     </div>
   </section>
 
+  {#if info.features.mouseHold}
+    <div class="mouse">
+      <section class="field">
+        <label for="field-mouseButton">Mouse button</label>
+        <div>
+          <select
+            id="field-mouseButton"
+            class="button-choice"
+            bind:value={settings.mouseButton}
+            aria-describedby="field-mouseButton-note"
+          >
+            {#each MOUSE_BUTTONS as [value, name] (name)}
+              <option {value}>{name}</option>
+            {/each}
+          </select>
+          <div class="note" id="field-mouseButton-note">
+            {#if settings.mouseButton === null}
+              <p>Choose a button to hold for the wheel, then let go over an item to run it.</p>
+            {:else}
+              <p>
+                Hold it to open the wheel at the pointer, then let go over an item to run it. A quick click still
+                reaches the app under the pointer.
+              </p>
+              {#if settings.mouseButton === "middle"}
+                <p>Apps no longer get middle-button drags, such as autoscroll or panning.</p>
+              {/if}
+            {/if}
+          </div>
+        </div>
+      </section>
+
+      {#if settings.mouseButton !== null}
+        <section class="field">
+          <label for="field-holdMilliseconds">Hold for</label>
+          <div>
+            <span class="amount">
+              <input
+                id="field-holdMilliseconds"
+                type="number"
+                min={HOLD_MILLISECONDS.min}
+                max={HOLD_MILLISECONDS.max}
+                step="10"
+                bind:value={settings.holdMilliseconds}
+                onblur={() => ontouch("holdMilliseconds")}
+                aria-invalid={problem("holdMilliseconds") ? "true" : undefined}
+                aria-describedby="field-holdMilliseconds-note"
+              />
+              milliseconds
+            </span>
+            <p class="note" class:problem={!!problem("holdMilliseconds")} id="field-holdMilliseconds-note">
+              {problem("holdMilliseconds") ?? "Shorter opens the wheel sooner; longer leaves slow clicks to the app."}
+            </p>
+            <label class="choice fullscreen">
+              <input type="checkbox" bind:checked={settings.pauseInFullscreen} />
+              Not while a full-screen app or game is in front
+            </label>
+          </div>
+        </section>
+      {/if}
+    </div>
+  {/if}
+
   {#if info.features.paste}
     <section class="field" aria-labelledby="snippets-label">
       <span class="label" id="snippets-label">Snippets</span>
@@ -173,6 +243,36 @@
     color: var(--ink-muted);
     font-weight: 400;
     font-stretch: 100%;
+  }
+
+  .mouse {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .button-choice {
+    width: auto;
+    min-width: 200px;
+  }
+
+  .amount {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .amount input {
+    width: 84px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .note p + p {
+    margin-top: 4px;
+  }
+
+  .fullscreen {
+    margin-top: 12px;
   }
 
   .static {

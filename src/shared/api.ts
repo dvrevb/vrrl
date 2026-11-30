@@ -248,6 +248,12 @@ export async function onWheelClose(handler: () => void): Promise<() => void> {
   return listen("wheel://close", () => handler());
 }
 
+/** Subscribe to the mouse button held to open the wheel being let go. */
+export async function onWheelRelease(handler: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return listen("wheel://release", () => handler());
+}
+
 /** Subscribe to the wheel's tree changing after Settings saved. */
 export async function onTreeChanged(
   handler: (root: GroupItem) => void,

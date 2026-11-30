@@ -2,6 +2,7 @@
 //! until milestone 9 (a real Mac).
 
 mod launch;
+mod mouse_hook;
 mod overlay;
 mod session;
 mod system;
@@ -44,5 +45,6 @@ pub fn platform() -> Platform {
         input: Box::new(system::MacInput),
         notifier: Box::new(system::MacNotifier),
         session_watcher: Box::new(session::MacSessionWatcher),
+        mouse_hook: Some(Box::new(mouse_hook::MacMouseHook::default())),
     }
 }

@@ -11,7 +11,7 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 use serde::{Deserialize, Serialize};
 
-use super::model::{Item, ItemKind, Os, Shell, SystemAction};
+use super::model::{Item, ItemKind, MouseButton, Os, Shell, SystemAction};
 use crate::platform::Storage;
 
 pub const FILE_NAME: &str = "config.json";
@@ -43,6 +43,13 @@ pub struct Settings {
     pub clipboard_clear_seconds: u32,
     /// How long the vault stays unlocked without being used.
     pub vault_lock_minutes: u32,
+    /// The mouse button that opens the wheel when held, or `None`. Ignored
+    /// where the platform can't watch the mouse (Wayland).
+    pub mouse_button: Option<MouseButton>,
+    /// How long the mouse button is held before the wheel opens.
+    pub hold_milliseconds: u32,
+    /// Leave the mouse button to the app while a full-screen app is in front.
+    pub pause_in_fullscreen: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +59,9 @@ impl Default for Settings {
             restore_clipboard: true,
             clipboard_clear_seconds: 20,
             vault_lock_minutes: 15,
+            mouse_button: None,
+            hold_milliseconds: 250,
+            pause_in_fullscreen: true,
         }
     }
 }
@@ -60,6 +70,8 @@ impl Default for Settings {
 pub const CLEAR_SECONDS: std::ops::RangeInclusive<u32> = 5..=600;
 /// The values `vault_lock_minutes` may take.
 pub const LOCK_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
+/// The values `hold_milliseconds` may take.
+pub const HOLD_MILLISECONDS: std::ops::RangeInclusive<u32> = 150..=1500;
 
 /// Something to fix before a config can be saved.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -140,6 +152,18 @@ pub fn validate(config: &Config, rules: &Rules) -> Vec<Problem> {
                 "Enter a number of minutes from {} to {}.",
                 LOCK_MINUTES.start(),
                 LOCK_MINUTES.end()
+            ),
+        });
+    }
+    // Hidden in Settings while no button is chosen, so only checked then.
+    if settings.mouse_button.is_some() && !HOLD_MILLISECONDS.contains(&settings.hold_milliseconds) {
+        problems.push(Problem {
+            item_id: None,
+            field: "holdMilliseconds",
+            message: format!(
+                "Enter a number of milliseconds from {} to {}.",
+                HOLD_MILLISECONDS.start(),
+                HOLD_MILLISECONDS.end()
             ),
         });
     }
@@ -728,6 +752,52 @@ mod tests {
         config.settings.clipboard_clear_seconds = 601;
         config.settings.vault_lock_minutes = 1441;
         assert_eq!(problems(&config).len(), 2);
+    }
+
+    #[test]
+    fn settings_saved_before_mouse_hold_leave_it_off() {
+        let text = json!({
+            "version": 1,
+            "settings": { "hotkey": null, "vaultLockMinutes": 30 },
+            "root": { "id": "root", "label": "vrrl", "type": "group", "children": [] }
+        });
+        let settings = parse(&text.to_string()).expect("parses").settings;
+        assert_eq!(settings.mouse_button, None);
+        assert_eq!(settings.hold_milliseconds, 250);
+        assert!(settings.pause_in_fullscreen);
+        assert_eq!(settings.vault_lock_minutes, 30);
+    }
+
+    #[test]
+    fn the_mouse_button_is_saved_by_name() {
+        let mut config = config_with(Vec::new());
+        config.settings.mouse_button = Some(MouseButton::Back);
+        let json: serde_json::Value = serde_json::from_str(&to_json(&config)).expect("JSON");
+        assert_eq!(json["settings"]["mouseButton"], "back");
+        assert_eq!(json["settings"]["holdMilliseconds"], 250);
+        assert_eq!(json["settings"]["pauseInFullscreen"], true);
+        assert_eq!(parse(&to_json(&config)), Ok(config));
+    }
+
+    #[test]
+    fn the_hold_time_stays_in_range_while_a_button_is_chosen() {
+        let mut config = config_with(Vec::new());
+        config.settings.mouse_button = Some(MouseButton::Middle);
+        config.settings.hold_milliseconds = 149;
+        assert_eq!(problems(&config), [(None, "holdMilliseconds")]);
+        config.settings.hold_milliseconds = 150;
+        assert!(problems(&config).is_empty());
+        config.settings.hold_milliseconds = 1500;
+        assert!(problems(&config).is_empty());
+        config.settings.hold_milliseconds = 1501;
+        assert_eq!(problems(&config), [(None, "holdMilliseconds")]);
+    }
+
+    #[test]
+    fn the_hold_time_isnt_checked_without_a_button() {
+        let mut config = config_with(Vec::new());
+        config.settings.hold_milliseconds = 0;
+        assert!(problems(&config).is_empty());
     }
 
     #[test]

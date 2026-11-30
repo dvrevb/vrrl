@@ -125,6 +125,20 @@ describe("validateConfig", () => {
     expect(found([], emptied)).toHaveLength(2);
   });
 
+  it("keeps the hold time in range while a mouse button is chosen", () => {
+    const middle = { ...settings, mouseButton: "middle" as const };
+    expect(found([], { ...middle, holdMilliseconds: 149 })).toEqual([[null, "holdMilliseconds"]]);
+    expect(found([], { ...middle, holdMilliseconds: 150 })).toEqual([]);
+    expect(found([], { ...middle, holdMilliseconds: 1500 })).toEqual([]);
+    expect(found([], { ...middle, holdMilliseconds: 1501 })).toEqual([[null, "holdMilliseconds"]]);
+    // An emptied number field.
+    expect(found([], { ...middle, holdMilliseconds: null as unknown as number })).toHaveLength(1);
+  });
+
+  it("doesn't check the hold time without a mouse button", () => {
+    expect(found([], { ...settings, mouseButton: null, holdMilliseconds: 0 })).toEqual([]);
+  });
+
   it("needs a password once the vault can tell which are stored", () => {
     const items: Item[] = [
       { type: "password", id: "bank", label: "Bank", secretRef: "r1" },

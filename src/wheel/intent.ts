@@ -160,6 +160,26 @@ export function click(s: Intent, p: Point, now: number): Effect[] {
 }
 
 /**
+ * The mouse button held to open the wheel was let go, where the pointer
+ * last was. Over a chamber, that chooses it, as a click does; outside the
+ * wheel, it closes. Over a hub, or before the pointer moved at all, the
+ * wheel stays open for clicking.
+ */
+export function release(s: Intent, now: number): Effect[] {
+  if (!s.pointer) return NONE;
+  aimAt(s, s.pointer, now, false);
+  const aim = s.aim;
+  switch (aim.zone) {
+    case "out":
+      return [{ type: "close" }];
+    case "hub":
+      return NONE;
+    case "slot":
+      return activate(s, aim.depth, aim.slot, false);
+  }
+}
+
+/**
  * A right-click (`p`), or Shift+Enter on the aimed chamber (no `p`): copy a
  * password item's user name. Anything else is only aimed at.
  */

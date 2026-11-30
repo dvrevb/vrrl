@@ -14,13 +14,14 @@ describe("readSettingsPreview", () => {
       mode: null,
       pick: null,
       master: null,
+      mouse: null,
     });
   });
 
   it("reads every parameter", () => {
     expect(
       readSettingsPreview(
-        "?tab=general&vault=missing&select=websites/github&add=password&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st&master=summer%202019",
+        "?tab=general&vault=missing&select=websites/github&add=password&rename=Git%20hub&attempt=1&problem=1&mode=portal&pick=st&master=summer%202019&mouse=middle",
       ),
     ).toEqual({
       tab: "general",
@@ -33,6 +34,7 @@ describe("readSettingsPreview", () => {
       mode: "portal",
       pick: "st",
       master: "summer 2019",
+      mouse: "middle",
     });
   });
 
@@ -45,11 +47,12 @@ describe("readSettingsPreview", () => {
   });
 
   it("ignores values it doesn't know", () => {
-    expect(readSettingsPreview("?tab=passwords&add=rocket&mode=magic&vault=open")).toMatchObject({
+    expect(readSettingsPreview("?tab=passwords&add=rocket&mode=magic&vault=open&mouse=left")).toMatchObject({
       tab: "wheel",
       vault: null,
       add: null,
       mode: null,
+      mouse: null,
     });
   });
 });

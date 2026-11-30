@@ -1,5 +1,6 @@
 //! The wheel window: created hidden at startup, shown on demand.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -14,10 +15,14 @@ pub const LABEL: &str = "wheel";
 const EVENT_OPEN: &str = "wheel://open";
 const EVENT_CLOSE: &str = "wheel://close";
 const EVENT_TREE: &str = "wheel://tree";
+const EVENT_RELEASE: &str = "wheel://release";
 
 #[derive(Default)]
 pub struct WheelState {
     prev_focus: Mutex<Option<FocusToken>>,
+    /// Whether the wheel is on screen, readable without asking the window
+    /// (which waits for the main thread).
+    shown: AtomicBool,
 }
 
 /// Payload of `wheel://open`. Mirrors `WheelOpen` in `src/shared/types.ts`.
@@ -64,6 +69,19 @@ pub fn hotkey_trigger(app: &AppHandle) -> TriggerFn {
     })
 }
 
+/// Whether the wheel is on screen.
+pub fn is_shown(app: &AppHandle) -> bool {
+    app.state::<WheelState>().shown.load(Ordering::Relaxed)
+}
+
+/// The mouse button held to open the wheel was let go: the wheel chooses
+/// what's under the pointer.
+pub fn released(app: &AppHandle) {
+    if let Err(e) = app.emit_to(LABEL, EVENT_RELEASE, ()) {
+        log::error!("Couldn't tell the wheel the mouse button was let go: {e}");
+    }
+}
+
 /// Hand the wheel its new tree after Settings saved.
 pub fn tree_changed(app: &AppHandle, tree: &Item) {
     if let Err(e) = app.emit_to(LABEL, EVENT_TREE, tree) {
@@ -90,6 +108,7 @@ pub fn open(app: &AppHandle) {
         log::error!("Couldn't show the wheel: {e:#}");
         return;
     }
+    app.state::<WheelState>().shown.store(true, Ordering::Relaxed);
     let cursor = ctx.cursor.zip(ctx.monitor).map(|(c, m)| cursor_in_window(c, &m));
     if let Err(e) = app.emit_to(LABEL, EVENT_OPEN, WheelOpen { cursor }) {
         log::error!("Couldn't notify the wheel that it opened: {e}");
@@ -100,6 +119,7 @@ pub fn open(app: &AppHandle) {
 /// had it before the wheel opened (where the platform supports that).
 pub fn hide(app: &AppHandle, restore_focus: bool) {
     let Some(window) = window(app) else { return };
+    app.state::<WheelState>().shown.store(false, Ordering::Relaxed);
     if !window.is_visible().unwrap_or(false) {
         return;
     }
