@@ -107,6 +107,46 @@ These revise the first draft in the plan:
 - Without a vault, the plate says so and offers **Set up the vault**, which
   opens Settings on the Vault tab.
 
+## Milestone 7 additions
+
+- **Website icons sit in the primer.** The generic answer, a favicon on a
+  white rounded tile, was set aside: the primer is the subject's own frame.
+  A site's icon is struck into it like a glyph, at 1.3× the primer's
+  radius, so a square icon's corners stay inside the brass. It isn't
+  spread over the head the way an app's icon is: favicons are drawn for
+  16–32 px and go soft when blown up, and at the primer's size (about
+  28 px on the root, 21 px on a sub-wheel) they're in their own range. A
+  site without an icon keeps its initial.
+- **Sound.** Off by default. The wheel's mechanics get sounds, not UI
+  "pops", all metal strikes: noise above a cut-off falling away within a
+  few milliseconds, plus a ring of two partials that aren't harmonics of
+  each other, so it reads as steel. `src/wheel/sounds.ts` decides which
+  from the open cylinders: a new key is a cylinder that just opened, a
+  moved turn count one that turned.
+
+  | Moment | Sound | When |
+  |---|---|---|
+  | The wheel opens | two strikes 28 ms apart, the cylinder coming round and the bolt dropping into its notch; noise above 1.8 kHz, ring 2.35 and 3.8 kHz | 195 ms in, the overshoot's peak |
+  | A sub-wheel opens | the same, softer (60%) and higher (2.95, 4.75 kHz), 22 ms apart | 150 ms in, its overshoot |
+  | A cylinder turns | one light tick (35%, 3.4 and 5.3 kHz, 6 ms ring) per turn | at once |
+  | An item is chosen | the hammer: one firmer, lower strike (1.65 and 2.7 kHz, 20 ms ring) | at once, as the wheel closes |
+
+  Under reduced motion, the locks play at the end of the 120 ms fade.
+  Aiming at a chamber stays silent: a tick per chamber swept past was
+  offered and turned down as too chatty. A password's hammer falls once
+  it's copied, not when a locked vault asks for the master password.
+- The first click (a 30 ms band of noise at 3.4 kHz over a 220→110 Hz
+  knock, 40% gain) peaked around −23 dBFS for a few milliseconds, with its
+  body below what laptop speakers play: in the real app nothing was heard.
+  Everything now sits where small speakers are loud, and the main lock
+  peaks near −1 dBFS.
+- **Reduced motion, checked.** Every motion honours it: the spin-in becomes
+  the fade, paged cylinders index without turning, the plate fades without
+  its drop, and Settings' dragged rows don't slide. Nothing else animates.
+- Not yet screenshotted: no headless browser was available in this
+  session. Check website icons on the root and a sub-wheel, at 100% and
+  200%, in the real app.
+
 ## Motion
 
 - One signature motion: the cylinder spins in (260 ms on the root, 200 ms

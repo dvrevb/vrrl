@@ -161,8 +161,12 @@ press) on the same chamber.
   - mute, volume up and down
   - screenshot, show desktop, task manager
   - empty trash, dark mode toggle
-- **App icons.** App items show the app's own icon; Settings has an app
-  picker that lists installed apps.
+- **App and website icons.** App items show the app's own icon, websites
+  their site's icon (fetched from the site, kept for a month, and switched
+  off with one checkbox). Settings has an app picker that lists installed
+  apps.
+- **Optional clicks** as a cylinder locks into place, as one turns, and as
+  you choose an item.
 - **A password vault.**
   - One encrypted file, using Argon2id and AES-256-GCM.
   - Copying a password keeps it out of clipboard history and clears it again after 20 s.
@@ -177,7 +181,8 @@ press) on the same chamber.
   - A broken config is kept aside, never overwritten.
   - Failures after the wheel has closed become notifications.
 - **Light.**
-  - No CPU use while hidden.
+  - No CPU use while hidden, and on Windows the hidden wheel's webview asks
+    for low memory.
   - No UI library, and a strict content security policy.
   - Per-window permissions.
 - **Cross-platform by construction.** All OS code sits behind traits in one
@@ -207,7 +212,7 @@ vrrl/
 │       ├── wheel.rs            the wheel window: create, open, hide, focus
 │       ├── settings_window.rs  the Settings window, created on demand
 │       ├── tray.rs             tray icon and menu
-│       ├── actions.rs          running items in the background, icon cache, notifications
+│       ├── actions.rs          running items in the background, app and site icon caches, notifications
 │       ├── passwords.rs        the vault in the running app: timers, events, clipboard
 │       ├── mouse_hold.rs       holding a mouse button to open the wheel
 │       ├── core/               platform-independent logic (no OS code)
@@ -217,7 +222,7 @@ vrrl/
 │           ├── macos/          AppKit, Core Graphics (built in milestone 9)
 │           ├── linux/          shared by both sessions; x11/ and wayland/ for what differs
 │           └── fake.rs         a recording double for tests
-├── docs/                       design notes and the Linux overlay spike
+├── docs/                       design notes, performance measurements, the Linux overlay spike
 └── CLAUDE.md                   working notes for contributors and coding agents
 ```
 
@@ -237,7 +242,7 @@ verified in milestones 8 and 9.
 | 4 | Actions: launching, scripts, system actions, snippets, app picker and icons | Done |
 | 5 | Vault: encrypted passwords, auto-lock, sensitive clipboard, unlock in the wheel | Built, being tested |
 | 6 | Mouse-hold trigger: hold a mouse button to open, release to run | Built, being tested |
-| 7 | Polish: favicons, low memory while hidden, sound, measurements | Planned |
+| 7 | Polish: website icons, low memory while hidden, sound, measurements | Built, being tested |
 | 8 | Linux bring-up (X11 and Wayland) | Planned; code exists and builds in WSL |
 | 9 | macOS bring-up on a real Mac | Planned; code exists, not yet compiled |
 
@@ -348,6 +353,7 @@ objects below and some per-OS data:
 | `Clipboard` | Read and write text; copy a password with the "don't keep this" markers; clear; a change counter where the OS has one. |
 | `Input` | Paste into the focused app: `Pasted`, or `CopiedOnly` where the system doesn't allow it. |
 | `Notifier` | Desktop notifications, for what happens after the wheel has closed. |
+| `Web` | Fetch a small file from a website (its icon), following redirects, with a size limit and a timeout. |
 | `SessionWatcher` | Report the session locking and the computer going to sleep, so the vault can lock. |
 | `MouseHook` | Watch the button chosen for the wheel and hold back the presses it's asked to; pass a quick click on to the app; tell whether a full-screen app is in front. `Platform.mouse_hook` is `None` on Wayland. |
 
@@ -366,6 +372,8 @@ being done ("Couldn't open GitHub").
 | Open things | `ShellExecuteExW` | `open`, `open -a` | `xdg-open`, `.desktop` `Exec` | same as X11 |
 | Installed apps | `FOLDERID_AppsFolder` (Start menu, Store apps) | `.app` bundles in the Applications folders | `.desktop` files in XDG, Flatpak and Snap folders | same as X11 |
 | App icons | `IShellItemImageFactory` → PNG | `NSWorkspace` icon | icon theme lookup (PNG/SVG) | same as X11 |
+| Website icons | WinHTTP, with the system's proxy settings | `curl` | `curl` | same as X11 |
+| Hidden wheel | WebView2 memory target set to low | nothing extra | nothing extra | nothing extra |
 | Paste | `SendInput` Ctrl+V | `CGEventPost` ⌘V (Accessibility) | XTest Ctrl+V, Ctrl+Shift+V in terminals | not allowed: copy only |
 | Password copy | plus `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0, `CanUploadToCloudClipboard` = 0 | `CurrentHostOnly`, plus nspasteboard.org concealed and transient types | `x-kde-passwordManagerHint: secret` | same as X11 |
 | Session lock, sleep | hidden window: `WTSRegisterSessionNotification`, `WM_POWERBROADCAST` | `com.apple.screenIsLocked`, `NSWorkspaceWillSleepNotification` | logind `Lock`, `LockedHint`, `PrepareForSleep` | same as X11 |
@@ -418,6 +426,19 @@ sequenceDiagram
   put it somewhere.
 - **Settings changes.** Saving in Settings sends the new tree to the wheel
   (`wheel://tree`), so the next open uses it.
+- **Sound.** With Settings → General → Sound on, `wheel://open` says so,
+  and the page plays clicks made with Web Audio (`src/shared/sound.ts`):
+  - the wheel locking into place, 195 ms in, at the spin-in's overshoot;
+  - a sub-wheel locking in, softer, 150 ms in;
+  - a tick each time a cylinder turns;
+  - the hammer as an item is chosen.
+
+  Under reduced motion the locks play as the fade ends. `src/wheel/sounds.ts`
+  tells which from the open cylinders (a new key opened, a moved turn
+  count turned). The audio context is suspended again 300 ms after each
+  sound, so a hidden wheel holds no audio stream open.
+- **While hidden.** On Windows, hiding the wheel sets its WebView2 memory
+  target to low, and showing it sets it back to normal first.
 
 ### Opening by holding a mouse button
 
@@ -521,6 +542,31 @@ The first position that's on screen and clear of every other open cylinder
 wins (`src/wheel/unlock.ts`). Enter unlocks the vault and copies the
 password; Esc or a click elsewhere puts the plate away. Without a vault, the
 plate offers **Set up the vault**, which opens Settings on the Vault tab.
+
+### Icons
+
+A chamber shows, first to last: the glyph picked in Settings, the item's
+own icon, a glyph chosen by its kind, or the first letter of its name.
+
+- **Apps.** `app_icon(path)` asks the platform for the app's icon, rendered
+  at 96 px, drawn over the brass head.
+- **Websites.** `site_icon(address)` returns the site's `/favicon.ico`,
+  drawn inside the primer like a glyph, since favicons are made for 16–32 px
+  (`core/site_icon.rs`):
+  - Rust asks only about sites that a saved website item is on. An address
+    still being typed in Settings, or one the webview names on its own,
+    gets nothing, and Settings asks again after each save.
+  - The answer must start like a PNG, ICO, GIF, JPEG or WebP image and be at
+    most 256 KB, whatever the server says it is. A page sent instead (a site
+    that answers every address with HTML) counts as no icon.
+  - It's kept in the cache folder (`site-icons/`, named by port and host),
+    and fetched again once it's 30 days old. When the site can't be reached
+    or has dropped its icon, the kept one stays.
+  - A site that couldn't be reached and has no kept icon is asked again the
+    next time a page asks; one that answered without an icon isn't, until
+    vrrl restarts.
+  - With Settings → General → Website icons off, no site is contacted and
+    websites show their first letter.
 
 ## Running items
 
@@ -627,6 +673,10 @@ config folder:
 | `vault.bin` | The encrypted passwords |
 | `vault.old.bin`, `vault.old-2.bin`, … | Earlier vaults, kept when you start a new one |
 
+Websites' icons are kept apart, in Tauri's app cache folder
+(`%LOCALAPPDATA%\com.vrrl.launcher\site-icons\` on Windows), and can be
+deleted at any time.
+
 Writes are atomic: vrrl writes a temp file, syncs it, then renames it over
 the old one. On Unix the files are created owner-only (0600) and the folder
 is synced too.
@@ -643,7 +693,9 @@ is synced too.
     "vaultLockMinutes": 15,
     "mouseButton": null,
     "holdMilliseconds": 250,
-    "pauseInFullscreen": true
+    "pauseInFullscreen": true,
+    "siteIcons": true,
+    "clickSound": false
   },
   "root": {
     "id": "root",
@@ -1495,8 +1547,13 @@ Three tabs:
   - The mouse button that opens the wheel, how long to hold it, and
     whether to leave it alone while a full-screen app is in front. Shown
     only where the system lets apps watch the mouse.
+  - Website icons on or off, and the wheel's clicks (the lock plays once
+    as you turn them on).
   - Putting the clipboard back after a snippet, starting at sign-in, and
     where config.json is.
+
+The window opens at 1120×720, or at 90% of the main screen's free area
+when that's smaller (a 1080p screen at 150–200%).
 
 Editing works on a draft:
 - **Save changes** (Ctrl+S) checks it and applies it.
@@ -1562,6 +1619,12 @@ the vault:
     fonts, with no remote content and no network connections except Tauri's
     IPC.
   - The frontend is bundled; nothing is loaded from the internet.
+- **The network.** vrrl's only requests are for websites' icons. Rust makes
+  them, never the pages, and only for sites a saved website item is on, so
+  a page can't use them to reach an address of its choosing. An answer is
+  checked to start like an image and capped at 256 KB, then reaches the
+  page as a `data:` URL, so the content security policy stays closed.
+  Settings → General → Website icons turns them off.
 - **Starting programs.** External programs are started with fixed argument
   lists (`Command`, `ShellExecuteExW`). User text goes into a shell only in
   script items the user wrote.
@@ -1597,7 +1660,9 @@ the vault:
 | `wheel/geometry.ts` | Angles, chamber layout, sub-wheel placement, edge turning, paging |
 | `wheel/placement.ts` | Where the root goes when the cursor is or isn't known |
 | `wheel/unlock.ts`, `UnlockPlate.svelte` | The master-password plate and where it goes |
-| `wheel/icons.ts` | Glyphs, and which one an item gets |
+| `wheel/icons.ts` | Glyphs, which one an item gets, and where its own icon comes from (an app, or a website's site) |
+| `shared/appIcons.svelte.ts` | App and website icons, fetched once and kept while the page lives |
+| `shared/sound.ts`, `wheel/sounds.ts` | The clicks, made with Web Audio, and which one a change on the wheel makes |
 | `settings/Settings.svelte` | The draft, the typed passwords and the save flow |
 | `settings/TreeEditor.svelte`, `ItemForm.svelte`, `AppPicker.svelte`, `IconPicker.svelte`, `Preview.svelte` | The Wheel tab |
 | `settings/VaultPanel.svelte`, `vault.ts`, `strength.ts` | The Vault tab, its rules, and the master-password strength rating |
@@ -1640,7 +1705,12 @@ something, nickel holds a secret, and a bare bore is an empty chamber.
 
 - **Motion.** There's one signature motion: the cylinder spins in (260 ms,
   200 ms for sub-wheels) and overshoots by 2.5° before settling. Reduced
-  motion makes it a fade. Nothing moves on its own.
+  motion makes it a fade, keeps paged cylinders from turning, and the
+  password plate and dragged tree rows from sliding. Nothing moves on its
+  own.
+- **Sound.** Off by default: metal clicks as a cylinder locks in or turns,
+  and the hammer as an item is chosen, made in Web Audio rather than sound
+  files.
 - **Legibility.** A tight shadow past the rim keeps the wheel legible over
   any wallpaper.
 - **Settings** is quiet steel grey that follows the system's light or dark
@@ -1672,6 +1742,9 @@ What the tests cover:
     without a change counter
   - the clipboard guard
   - telling a quick click of the mouse button from a hold
+  - website icons: which sites are asked, what counts as an image, keeping
+    and refreshing them, an unreachable site
+  - fitting the Settings window to a crowded screen
   - the vault: round trips, wrong passwords, a changed byte anywhere,
     header parsing, key-setting limits, fresh nonces, idle locking,
     changing the master password, starting over
@@ -1680,13 +1753,20 @@ What the tests cover:
   - `.desktop` `Exec` parsing, POSIX quoting, the Linux terminal order
   - which mouse button a Windows hook message is about, the X button
     numbers and the grab's modifier states
+  - splitting an address for WinHTTP, and curl's arguments
 - **Frontend pure modules:**
   - the intent state machine, geometry, placement, plate placement
   - tree edits, validation, shortcut recording
   - the preview parameters and the vault rules
+  - where an item's icon comes from, which sound a change on the wheel
+    makes, and when each sound plays (against a fake audio context)
 
 The design is checked by screenshots of the browser preview in light and
 dark themes, then in the real app.
+
+Measured on Windows ([`docs/performance.md`](docs/performance.md)): the
+release `vrrl.exe` is 5.1 MB; idle in the tray, vrrl and its WebView2
+processes use 0.07% CPU on average and 46 MB of private memory together.
 
 ## Known limits
 
@@ -1695,6 +1775,11 @@ dark themes, then in the real app.
 - **The mouse button.** Apps no longer get drags with the button chosen: a
   middle-button autoscroll or pan opens the wheel instead. A quick click
   still reaches them, a moment later than before.
+- **Website icons.** Only `/favicon.ico` is asked for: a site that declares
+  its icon only in its page's `<link rel="icon">` shows its first letter.
+  Favicons are small, so some look soft at 200%. On Linux and macOS they
+  need `curl`, which doesn't follow the desktop's proxy settings (only the
+  `https_proxy` variables).
 - **macOS:**
   - Needs Accessibility (paste, media keys, the lock shortcut, the mouse
     button) and Automation (System Events, Finder).

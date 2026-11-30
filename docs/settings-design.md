@@ -176,3 +176,24 @@ toggles, a blue accent). What changed and why:
   button and its timing read as one setting.
 - Not yet screenshotted: no headless browser was available in this
   session. Check in the real app, light and dark.
+
+## Milestone 7 additions
+
+- General gains two rows after the mouse button, each a checkbox with a
+  note, in the Snippets row's pattern: **Website icons** ("Show each
+  website's own icon", on by default; the note says vrrl asks each site
+  and keeps a copy for a month, and that turned off, vrrl contacts no
+  site) and **Sound** ("Play the wheel's clicks", off by default; the note
+  says when: a cylinder locking in, one turning, an item chosen). Turning
+  it on plays the lock once: it answers the action and lets you hear it
+  before saving.
+- The icon picker's automatic choice for a website reads "The site's own
+  icon" once one has loaded, else "First letter of the name". A website
+  added in Settings shows its letter until it's saved: Rust asks only
+  about saved sites, so typing an address contacts nothing.
+- The window opens at 1120×720, or at 90% of the main screen's free area
+  when that's smaller. A 1080p screen at 150% has about 1280×672, so the
+  window opens 604 px tall instead of running under the taskbar; at 200%,
+  864×464, with the smallest size capped to match.
+- Not yet screenshotted: check the rows in the real app, light and dark,
+  and the window at 150% and 200%.
