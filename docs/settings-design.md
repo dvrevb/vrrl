@@ -174,8 +174,8 @@ toggles, a blue accent). What changed and why:
   are hidden, and the time isn't validated, while the button is None.
 - The rows sit 16 px apart, closer than General's 28 px sections, so the
   button and its timing read as one setting.
-- Not yet screenshotted: no headless browser was available in this
-  session. Check in the real app, light and dark.
+- Screenshotted in the real app (Windows, light and dark, with the middle
+  button chosen) and reviewed with milestone 7's rows: see below.
 
 ## Milestone 7 additions
 
@@ -197,4 +197,11 @@ toggles, a blue accent). What changed and why:
   864×464, with the smallest size capped to match.
 - Checked in the real app on Windows: website icons appear once saved,
   the window and the wheel follow the display's scaling, and the window
-  fits at 150% and 200%. Not screenshotted.
+  fits at 150% and 200%.
+- Critique from real-app screenshots of the General tab, light and dark:
+  the label column holds, the mouse rows read as one setting, notes stay
+  muted and short, and checkboxes, the select and the number field keep
+  their edges in both themes. Nothing to change. The General tab is now a
+  little taller than the default window, so it scrolls; that's fine. The
+  Wheel tab was shot in both themes too, and Settings followed the
+  wheel's Dark mode action as Windows switched.
