@@ -13,6 +13,7 @@ Frontend (repo root):
 - `npm test`: Vitest. Single test: `npx vitest run src/wheel/placement.test.ts -t "uses the cursor"`.
 - `npm run check`: svelte-check (type-check).
 - `npm run build`: builds the frontend into `dist/` (two pages, wheel and settings).
+- `npm run tauri build`: the release build and its installer. On Windows that's NSIS only, per user (`src-tauri/tauri.windows.conf.json`, merged over `tauri.conf.json`); `src-tauri/installer-hooks.nsh` adds to its uninstaller. `npm run tauri bundle` packages an existing release build again. Tauri's generated script is `src-tauri/target/release/nsis/x64/installer.nsi`: read it to see what the installer already does.
 - `npm run dev` alone: renders the UI in a normal browser using fixture data (see `src/shared/api.ts`). Use it for screenshots. Both pages set up a scripted state from the URL:
   - Wheel: `/?at=640,400&moves=553,450;400,478&keys=ArrowRight&bg=%23e8e8e8` (see `src/wheel/preview.ts`).
   - Settings: `/settings.html?select=websites/github&rename=Hub&attempt=1`, `?tab=general&mode=external&problem=1`, `?tab=general&mouse=middle` for the mouse-hold rows, or `?select=apps/code&pick=` for the app picker (see `src/settings/preview.ts`).
