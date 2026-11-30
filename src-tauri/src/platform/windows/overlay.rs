@@ -2,12 +2,12 @@
 
 use std::ffi::c_void;
 
-use ::windows::Win32::Foundation::HWND;
+use ::windows::Win32::Foundation::{HANDLE, HWND};
 use ::windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, SetForegroundWindow,
-    SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    SetPropW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
-use ::windows::core::Interface;
+use ::windows::core::{Interface, w};
 use tauri::{AppHandle, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
@@ -40,6 +40,14 @@ impl Overlay for WindowsOverlay {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let style = (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+            // The wheel covers its monitor, so the shell would take it for a
+            // full-screen app and switch on Do not disturb while it's open.
+            // This property says it isn't one (ITaskbarList2::MarkFullscreenWindow
+            // remarks); it must be set before the window is first shown.
+            let yes = HANDLE(std::ptr::without_provenance_mut(1));
+            if let Err(e) = SetPropW(hwnd, w!("NonRudeHWND"), Some(yes)) {
+                log::debug!("Couldn't mark the wheel as not full-screen: {e}");
+            }
         }
         Ok(())
     }
